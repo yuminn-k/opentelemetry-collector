@@ -106,6 +106,29 @@ func TestHTTPServerSettingsError(t *testing.T) {
 	}
 }
 
+func TestToListenerReleasesEndpointOnTLSError(t *testing.T) {
+	ln, err := net.Listen("tcp", "localhost:0")
+	require.NoError(t, err)
+	endpoint := ln.Addr().String()
+	require.NoError(t, ln.Close())
+
+	sc := ServerConfig{
+		NetAddr: confignet.AddrConfig{
+			Endpoint:  endpoint,
+			Transport: confignet.TransportTypeTCP,
+		},
+		TLS: configoptional.Some(configtls.ServerConfig{
+			ClientCAFile: "/doesnt/exist",
+		}),
+	}
+	_, err = sc.ToListener(context.Background())
+	require.Error(t, err)
+
+	ln, err = net.Listen("tcp", endpoint)
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
+}
+
 func TestHTTPServerTLS(t *testing.T) {
 	tests := []struct {
 		name           string
