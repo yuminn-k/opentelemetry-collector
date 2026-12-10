@@ -94,18 +94,17 @@ func (zpe *zpagesExtension) Start(ctx context.Context, host component.Host) erro
 		zpe.telemetry.Logger.Warn("Host's zPages not available")
 	}
 
-	// Start the listener here so we can have earlier failure if port is
-	// already in use.
+	zpe.telemetry.Logger.Info("Starting zPages extension", zap.Any("config", zpe.config))
+	server, err := zpe.config.ServerConfig.ToServer(ctx, host.GetExtensions(), zpe.telemetry, zPagesMux)
+	if err != nil {
+		return err
+	}
+	// Listen only once the server exists, so a failure above leaves no open listener.
 	ln, err := zpe.config.ServerConfig.ToListener(ctx)
 	if err != nil {
 		return err
 	}
-
-	zpe.telemetry.Logger.Info("Starting zPages extension", zap.Any("config", zpe.config))
-	zpe.server, err = zpe.config.ServerConfig.ToServer(ctx, host.GetExtensions(), zpe.telemetry, zPagesMux)
-	if err != nil {
-		return err
-	}
+	zpe.server = server
 	zpe.stopCh = make(chan struct{})
 	go func() {
 		defer close(zpe.stopCh)
