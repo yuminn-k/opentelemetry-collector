@@ -500,7 +500,8 @@ func TestCollectorPartialExporterReload(t *testing.T) {
 			watcher(&confmap.ChangeEvent{})
 
 			assert.Eventually(t, func() bool {
-				return StateRunning == col.GetState() && expCreates.Load() == tt.wantExporterCreate && procCreates.Load() == tt.wantProcessorCreate
+				return StateRunning == col.GetState() && expCreates.Load() == tt.wantExporterCreate && procCreates.Load() == tt.wantProcessorCreate &&
+					(!tt.wantPartial || hasLog(observedLogs, "Partial reload completed successfully"))
 			}, 2*time.Second, 50*time.Millisecond)
 			assert.Equal(t, tt.wantPartial, hasLog(observedLogs, "Partial reload completed successfully"))
 			assert.Equal(t, !tt.wantPartial, hasLog(observedLogs, "Config updated, restart service"))
