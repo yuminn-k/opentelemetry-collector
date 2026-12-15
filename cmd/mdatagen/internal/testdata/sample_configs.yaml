@@ -1,0 +1,15 @@
+type: test
+
+status:
+  class: receiver
+  stability:
+    beta: [logs]
+
+sample_configs:
+  - name: Basic
+    description: Listen on a custom endpoint.
+    config:
+      endpoint: localhost:1234
+      tls:
+        insecure: true
+  - name: Defaults

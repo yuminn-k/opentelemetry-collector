@@ -1,0 +1,13 @@
+type: sample
+
+status:
+  class: receiver
+  stability:
+    beta: [metrics]
+
+sample_configs:
+  - name: Basic
+    config:
+      endpoint: localhost:1234
+  - description: Missing name.
+  - name: Basic

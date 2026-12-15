@@ -493,6 +493,10 @@ func getTemplateFuncMap(md Metadata, importRootPath string) template.FuncMap {
 		"stringsJoin":  strings.Join,
 		"stringsSplit": strings.Split,
 		"trimRight":    strings.TrimRight,
+		"toYAML": func(v any) (string, error) {
+			out, err := yaml.Dump(v)
+			return strings.TrimRight(string(out), "\n"), err
+		},
 		"userLinks": func(elems []string) []string {
 			result := make([]string, len(elems))
 			for i, elem := range elems {

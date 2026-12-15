@@ -425,6 +425,16 @@ tests:
       top: [string] # Optional: array of strings representing functions that should be ignore via IgnoreTopFunction
       any: [string] # Optional: array of strings representing functions that should be ignore via IgnoreAnyFunction
 
+# Optional: example configurations for the most common use cases of the component. Only supported for components.
+# Each example is rendered in the README, and the generated component test unmarshals it into the
+# component's default config and validates it. Required fields (e.g. `endpoint`) must be set in the example.
+sample_configs:
+  - # Required: unique name of the example, used as the README heading and the test name.
+    name: string
+    # Optional: description of the use case the example covers.
+    description: string
+    # Optional: the component configuration, as it would appear under the component ID in a collector config.
+    config: map
 
 # Optional: map of metric names with the key being the metric name and value
 # being described below.

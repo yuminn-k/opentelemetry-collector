@@ -692,6 +692,36 @@ func TestLoadMetadata(t *testing.T) {
 			},
 		},
 		{
+			name: "testdata/sample_configs.yaml",
+			want: Metadata{
+				Type:                 "test",
+				GeneratedPackageName: "metadata",
+				ScopeName:            "go.opentelemetry.io/collector/cmd/mdatagen/internal/testdata",
+				PackageName:          "go.opentelemetry.io/collector/cmd/mdatagen/internal/testdata",
+				ShortFolderName:      "testdata",
+				GithubLabel:          "receiver/testdata",
+				Tests:                Tests{Host: "newMdatagenNopHost()"},
+				Status: &Status{
+					Class: "receiver",
+					Stability: map[component.StabilityLevel][]string{
+						component.StabilityLevelBeta: {"logs"},
+					},
+				},
+				SampleConfigs: []SampleConfig{
+					{
+						Name:        "Basic",
+						Description: "Listen on a custom endpoint.",
+						Config: map[string]any{
+							"endpoint": "localhost:1234",
+							"tls":      map[string]any{"insecure": true},
+						},
+					},
+					{Name: "Defaults"},
+				},
+				ConfigsMetadata: &cfggen.ConfigsMetadata{},
+			},
+		},
+		{
 			name: "testdata/reaggregation_disabled.yaml",
 			want: Metadata{
 				Type:                 "test",

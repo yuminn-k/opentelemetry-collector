@@ -255,6 +255,14 @@ func TestValidate(t *testing.T) {
 			name:    "testdata/with_tests_processor.yaml",
 			wantErr: "",
 		},
+		{
+			name:    "testdata/sample_configs_invalid_name.yaml",
+			wantErr: "sample_configs[1]: missing name\nsample_configs[2]: duplicate name \"Basic\"",
+		},
+		{
+			name:    "testdata/sample_configs_not_component.yaml",
+			wantErr: "sample_configs is only supported for components",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

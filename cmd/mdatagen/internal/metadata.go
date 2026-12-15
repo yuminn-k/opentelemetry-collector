@@ -69,6 +69,8 @@ type Metadata struct {
 	GithubLabel string `mapstructure:"-"`
 	// Tests is the set of tests generated with the component
 	Tests Tests `mapstructure:"tests"`
+	// SampleConfigs are example configurations rendered in the README and checked by the generated component test.
+	SampleConfigs []SampleConfig `mapstructure:"sample_configs"`
 	// SendingQueue declares the exporter queue/batch sender defaults.
 	SendingQueue *SendingQueue `mapstructure:"sending_queue"`
 	// PackageName is the name of the package where the component is defined.
@@ -171,6 +173,42 @@ func (md *Metadata) Validate() error {
 		errs = errors.Join(errs, err)
 	}
 
+	if err := md.validateSampleConfigs(); err != nil {
+		errs = errors.Join(errs, err)
+	}
+
+	return errs
+}
+
+// SampleConfig is an example configuration of a component.
+type SampleConfig struct {
+	// Name identifies the example; it is used as the README heading and the test name.
+	Name string `mapstructure:"name"`
+	// Description explains the use case the example covers.
+	Description string `mapstructure:"description"`
+	// Config is the component configuration, as it would appear under the component ID in a collector config.
+	Config map[string]any `mapstructure:"config"`
+}
+
+func (md *Metadata) validateSampleConfigs() error {
+	if len(md.SampleConfigs) == 0 {
+		return nil
+	}
+	if !isComponent(md.Status) {
+		return errors.New("sample_configs is only supported for components")
+	}
+	var errs error
+	seen := map[string]bool{}
+	for i, sc := range md.SampleConfigs {
+		if sc.Name == "" {
+			errs = errors.Join(errs, fmt.Errorf("sample_configs[%d]: missing name", i))
+			continue
+		}
+		if seen[sc.Name] {
+			errs = errors.Join(errs, fmt.Errorf("sample_configs[%d]: duplicate name %q", i, sc.Name))
+		}
+		seen[sc.Name] = true
+	}
 	return errs
 }
 

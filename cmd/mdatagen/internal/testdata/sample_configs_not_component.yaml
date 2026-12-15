@@ -1,0 +1,9 @@
+type: sample
+
+status:
+  class: pkg
+  stability:
+    beta: [metrics]
+
+sample_configs:
+  - name: Basic

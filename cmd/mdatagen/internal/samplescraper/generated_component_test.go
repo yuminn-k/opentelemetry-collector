@@ -11,6 +11,7 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scrapertest"
@@ -25,6 +26,23 @@ func TestComponentFactoryType(t *testing.T) {
 
 func TestComponentConfigStruct(t *testing.T) {
 	require.NoError(t, componenttest.CheckConfigStruct(NewFactory().CreateDefaultConfig()))
+}
+
+func TestComponentSampleConfigs(t *testing.T) {
+	cm, err := confmaptest.LoadConf("metadata.yaml")
+	require.NoError(t, err)
+	samples, ok := cm.Get("sample_configs").([]any)
+	require.True(t, ok)
+	require.Len(t, samples, 2)
+	for _, s := range samples {
+		sample := s.(map[string]any)
+		t.Run(sample["name"].(string), func(t *testing.T) {
+			cfg := NewFactory().CreateDefaultConfig()
+			sampleConf, _ := sample["config"].(map[string]any)
+			require.NoError(t, confmap.NewFromStringMap(sampleConf).Unmarshal(&cfg))
+			require.NoError(t, confmap.Validate(cfg))
+		})
+	}
 }
 
 func TestComponentLifecycle(t *testing.T) {

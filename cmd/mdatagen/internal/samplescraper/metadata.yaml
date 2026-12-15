@@ -116,6 +116,26 @@ config:
   go_struct:
     private_fields: true
 
+sample_configs:
+  - name: Basic
+    description: Scrape one target with static labels.
+    config:
+      job_name: my_job
+      targets:
+        - labels:
+            env: prod
+          timeout_seconds: 5
+  - name: Debug logging
+    description: Scrape every 30 seconds with debug logging.
+    config:
+      collection_interval: 30s
+      job_name: my_job
+      log_level: debug
+      targets:
+        - labels:
+            env: dev
+          timeout_seconds: 5
+
 resource_attributes:
   map.resource.attr:
     description: Resource attribute with a map value.
