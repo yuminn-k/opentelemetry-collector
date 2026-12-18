@@ -133,6 +133,16 @@
               },
               "description": "DefaultMetricToBeRemovedMetricConfig provides config for the default.metric.to_be_removed metric."
             },
+            "histogram.metric": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": true
+                }
+              },
+              "description": "HistogramMetricMetricConfig provides config for the histogram.metric metric."
+            },
             "metric.input_type": {
               "type": "object",
               "properties": {
@@ -244,6 +254,40 @@
                 }
               },
               "description": "OptionalMetricEmptyUnitMetricConfig provides config for the optional.metric.empty_unit metric."
+            },
+            "reaggregate.histogram": {
+              "type": "object",
+              "properties": {
+                "aggregation_strategy": {
+                  "type": "string",
+                  "default": "avg",
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max"
+                  ]
+                },
+                "attributes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "string_attr",
+                      "boolean_attr"
+                    ]
+                  },
+                  "default": [
+                    "string_attr",
+                    "boolean_attr"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "default": true
+                }
+              },
+              "description": "ReaggregateHistogramMetricConfig provides config for the reaggregate.histogram metric."
             },
             "reaggregate.metric": {
               "type": "object",

@@ -86,6 +86,26 @@ func (ms *DefaultMetricToBeRemovedMetricConfig) Unmarshal(parser *confmap.Conf) 
 	return nil
 }
 
+// HistogramMetricMetricConfig provides config for the histogram.metric metric.
+type HistogramMetricMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+}
+
+func (ms *HistogramMetricMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
 // MetricInputTypeMetricAttributeKey specifies the key of an attribute for the metric.input_type metric.
 type MetricInputTypeMetricAttributeKey string
 
@@ -226,6 +246,55 @@ func (ms *OptionalMetricEmptyUnitMetricConfig) Validate() error {
 		case OptionalMetricEmptyUnitMetricAttributeKeyStringAttr, OptionalMetricEmptyUnitMetricAttributeKeyBooleanAttr:
 		default:
 			return fmt.Errorf("metric optional.metric.empty_unit doesn't have an attribute %v, valid attributes: [string_attr, boolean_attr]", val)
+		}
+	}
+
+	switch ms.AggregationStrategy {
+	case AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax:
+	default:
+		return fmt.Errorf("invalid aggregation strategy %q, valid strategies: [%s, %s, %s, %s]", ms.AggregationStrategy, AggregationStrategySum, AggregationStrategyAvg, AggregationStrategyMin, AggregationStrategyMax)
+	}
+
+	return nil
+}
+
+// ReaggregateHistogramMetricAttributeKey specifies the key of an attribute for the reaggregate.histogram metric.
+type ReaggregateHistogramMetricAttributeKey string
+
+const (
+	ReaggregateHistogramMetricAttributeKeyStringAttr  ReaggregateHistogramMetricAttributeKey = "string_attr"
+	ReaggregateHistogramMetricAttributeKeyBooleanAttr ReaggregateHistogramMetricAttributeKey = "boolean_attr"
+)
+
+// ReaggregateHistogramMetricConfig provides config for the reaggregate.histogram metric.
+type ReaggregateHistogramMetricConfig struct {
+	Enabled          bool `mapstructure:"enabled"`
+	enabledSetByUser bool
+
+	AggregationStrategy string                                   `mapstructure:"aggregation_strategy"`
+	EnabledAttributes   []ReaggregateHistogramMetricAttributeKey `mapstructure:"attributes"`
+}
+
+func (ms *ReaggregateHistogramMetricConfig) Unmarshal(parser *confmap.Conf) error {
+	if parser == nil {
+		return nil
+	}
+
+	err := parser.Unmarshal(ms)
+	if err != nil {
+		return err
+	}
+
+	ms.enabledSetByUser = parser.IsSet("enabled")
+	return nil
+}
+
+func (ms *ReaggregateHistogramMetricConfig) Validate() error {
+	for _, val := range ms.EnabledAttributes {
+		switch val {
+		case ReaggregateHistogramMetricAttributeKeyStringAttr, ReaggregateHistogramMetricAttributeKeyBooleanAttr:
+		default:
+			return fmt.Errorf("metric reaggregate.histogram doesn't have an attribute %v, valid attributes: [string_attr, boolean_attr]", val)
 		}
 	}
 
@@ -440,9 +509,11 @@ func (ms *SystemMemoryUsageMetricConfig) Validate() error {
 type MetricsConfig struct {
 	DefaultMetric                 DefaultMetricMetricConfig                 `mapstructure:"default.metric"`
 	DefaultMetricToBeRemoved      DefaultMetricToBeRemovedMetricConfig      `mapstructure:"default.metric.to_be_removed"`
+	HistogramMetric               HistogramMetricMetricConfig               `mapstructure:"histogram.metric"`
 	MetricInputType               MetricInputTypeMetricConfig               `mapstructure:"metric.input_type"`
 	OptionalMetric                OptionalMetricMetricConfig                `mapstructure:"optional.metric"`
 	OptionalMetricEmptyUnit       OptionalMetricEmptyUnitMetricConfig       `mapstructure:"optional.metric.empty_unit"`
+	ReaggregateHistogram          ReaggregateHistogramMetricConfig          `mapstructure:"reaggregate.histogram"`
 	ReaggregateMetric             ReaggregateMetricMetricConfig             `mapstructure:"reaggregate.metric"`
 	ReaggregateMetricWithRequired ReaggregateMetricWithRequiredMetricConfig `mapstructure:"reaggregate.metric.with_required"`
 	SystemCPUTime                 SystemCPUTimeMetricConfig                 `mapstructure:"system.cpu.time"`
@@ -459,6 +530,9 @@ func DefaultMetricsConfig() MetricsConfig {
 		DefaultMetricToBeRemoved: DefaultMetricToBeRemovedMetricConfig{
 			Enabled: true,
 		},
+		HistogramMetric: HistogramMetricMetricConfig{
+			Enabled: true,
+		},
 		MetricInputType: MetricInputTypeMetricConfig{
 			Enabled:             true,
 			AggregationStrategy: AggregationStrategySum,
@@ -473,6 +547,11 @@ func DefaultMetricsConfig() MetricsConfig {
 			Enabled:             false,
 			AggregationStrategy: AggregationStrategyAvg,
 			EnabledAttributes:   []OptionalMetricEmptyUnitMetricAttributeKey{OptionalMetricEmptyUnitMetricAttributeKeyStringAttr, OptionalMetricEmptyUnitMetricAttributeKeyBooleanAttr},
+		},
+		ReaggregateHistogram: ReaggregateHistogramMetricConfig{
+			Enabled:             true,
+			AggregationStrategy: AggregationStrategyAvg,
+			EnabledAttributes:   []ReaggregateHistogramMetricAttributeKey{ReaggregateHistogramMetricAttributeKeyStringAttr, ReaggregateHistogramMetricAttributeKeyBooleanAttr},
 		},
 		ReaggregateMetric: ReaggregateMetricMetricConfig{
 			Enabled:             true,

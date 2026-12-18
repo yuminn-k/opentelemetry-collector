@@ -49,6 +49,14 @@ The metric will be removed soon.
 
 **Deprecation note**: This metric will be removed
 
+### histogram.metric
+
+Histogram metric enabled by default.
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- |
+| s | Histogram | Double | Delta | Development |
+
 ### metric.input_type
 
 Monotonic cumulative sum int metric with string input_type enabled by default.
@@ -66,6 +74,21 @@ Monotonic cumulative sum int metric with string input_type enabled by default.
 | enum_attr | Attribute with a known set of string values. | Str: ``red``, ``green``, ``blue`` | Recommended | - |
 | slice_attr | Attribute with a slice value. | Any Slice | Recommended | - |
 | map_attr | Attribute with a map value. | Any Map | Recommended | - |
+
+### reaggregate.histogram
+
+Histogram metric for testing spatial reaggregation
+
+| Unit | Metric Type | Value Type | Aggregation Temporality | Stability |
+| ---- | ----------- | ---------- | ----------------------- | --------- |
+| s | Histogram | Double | Cumulative | Development |
+
+#### Attributes
+
+| Name | Description | Values | Requirement Level | Semantic Convention |
+| ---- | ----------- | ------ | ----------------- | ------------------- |
+| string_attr | Attribute with any string value. | Any Str | Recommended | - |
+| boolean_attr | Attribute with a boolean value. | Any Bool | Recommended | - |
 
 ### reaggregate.metric
 

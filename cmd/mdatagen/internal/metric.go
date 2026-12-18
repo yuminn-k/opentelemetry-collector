@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/iimos/ucum"
@@ -173,6 +175,21 @@ func (m Metric) Data() MetricData {
 		return m.Histogram
 	}
 	return nil
+}
+
+// TestValue returns the value arguments that generated tests pass to the metric's Record method.
+// For histograms these are the count, the sum and bucket counts with all of v in the first bucket.
+func (m Metric) TestValue(v int) string {
+	switch {
+	case m.Histogram != nil:
+		buckets := slices.Repeat([]string{"0"}, len(m.Histogram.Boundaries)+1)
+		buckets[0] = strconv.Itoa(v)
+		return fmt.Sprintf("%d, %d, []uint64{%s}", v, v, strings.Join(buckets, ", "))
+	case m.Data().HasMetricInputType():
+		return strconv.Quote(strconv.Itoa(v))
+	default:
+		return strconv.Itoa(v)
+	}
 }
 
 // MetricData is generic interface for all metric datatypes.

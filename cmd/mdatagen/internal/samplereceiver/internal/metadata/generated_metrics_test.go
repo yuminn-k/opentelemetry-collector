@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -72,6 +73,7 @@ func TestMetricsBuilder(t *testing.T) {
 			aggMap["metric.input_type"] = mb.metricMetricInputType.config.AggregationStrategy
 			aggMap["optional.metric"] = mb.metricOptionalMetric.config.AggregationStrategy
 			aggMap["optional.metric.empty_unit"] = mb.metricOptionalMetricEmptyUnit.config.AggregationStrategy
+			aggMap["reaggregate.histogram"] = mb.metricReaggregateHistogram.config.AggregationStrategy
 			aggMap["reaggregate.metric"] = mb.metricReaggregateMetric.config.AggregationStrategy
 			aggMap["reaggregate.metric.with_required"] = mb.metricReaggregateMetricWithRequired.config.AggregationStrategy
 			aggMap["system.cpu.time"] = mb.metricSystemCPUTime.config.AggregationStrategy
@@ -130,6 +132,9 @@ func TestMetricsBuilder(t *testing.T) {
 			mb.RecordDefaultMetricToBeRemovedDataPoint(ts, 1)
 			defaultMetricsCount++
 			allMetricsCount++
+			mb.RecordHistogramMetricDataPoint(ts, 1, 1, []uint64{1, 0, 0, 0}, WithHistogramMin(1), WithHistogramMax(1))
+			defaultMetricsCount++
+			allMetricsCount++
 			mb.RecordMetricInputTypeDataPoint(ts, "1", "string_attr-val", 19, AttributeEnumAttrRed, []any{"slice_attr-item1", "slice_attr-item2"}, map[string]any{"key1": "map_attr-val1", "key2": "map_attr-val2"})
 			if tt.name == "reaggregate_set" {
 				mb.RecordMetricInputTypeDataPoint(ts, "3", "string_attr-val-2", 20, AttributeEnumAttrGreen, []any{"slice_attr-item3", "slice_attr-item4"}, map[string]any{"key3": "map_attr-val3", "key4": "map_attr-val4"})
@@ -154,6 +159,15 @@ func TestMetricsBuilder(t *testing.T) {
 				// a different timestamp is a different key: must not merge with the above.
 				mb.RecordOptionalMetricEmptyUnitDataPoint(ts+1, 3, "string_attr-val-2", false)
 				assert.Equal(t, 2, mb.metricOptionalMetricEmptyUnit.data.Gauge().DataPoints().Len())
+			}
+			defaultMetricsCount++
+			allMetricsCount++
+			mb.RecordReaggregateHistogramDataPoint(ts, 1, 1, []uint64{1, 0, 0}, "string_attr-val", true, WithHistogramMin(1), WithHistogramMax(1))
+			if tt.name == "reaggregate_set" {
+				mb.RecordReaggregateHistogramDataPoint(ts, 3, 3, []uint64{3, 0, 0}, "string_attr-val-2", false, WithHistogramMin(3), WithHistogramMax(3))
+				// a different timestamp is a different key: must not merge with the above.
+				mb.RecordReaggregateHistogramDataPoint(ts+1, 3, 3, []uint64{3, 0, 0}, "string_attr-val-2", false, WithHistogramMin(3), WithHistogramMax(3))
+				assert.Equal(t, 2, mb.metricReaggregateHistogram.data.Histogram().DataPoints().Len())
 			}
 			defaultMetricsCount++
 			allMetricsCount++
@@ -335,6 +349,24 @@ func TestMetricsBuilder(t *testing.T) {
 					assert.Equal(t, ts, dp.Timestamp())
 					assert.Equal(t, pmetric.NumberDataPointValueTypeDouble, dp.ValueType())
 					assert.InDelta(t, float64(1), dp.DoubleValue(), 0.01)
+				case "histogram.metric":
+					assert.False(t, validatedMetrics["histogram.metric"], "Found a duplicate in the metrics slice: histogram.metric")
+					validatedMetrics["histogram.metric"] = true
+					assert.Equal(t, pmetric.MetricTypeHistogram, mi.Type())
+					assert.Equal(t, 1, mi.Histogram().DataPoints().Len())
+					assert.Equal(t, "Histogram metric enabled by default.", mi.Description())
+					assert.Equal(t, "s", mi.Unit())
+					assert.Equal(t, pmetric.AggregationTemporalityDelta, mi.Histogram().AggregationTemporality())
+					dp := mi.Histogram().DataPoints().At(0)
+					assert.Equal(t, start, dp.StartTimestamp())
+					assert.Equal(t, ts, dp.Timestamp())
+					assert.Equal(t, uint64(1), dp.Count())
+					assert.InDelta(t, float64(1), dp.Sum(), 0.01)
+					assert.Equal(t, []float64{0.1, 1, 10}, dp.ExplicitBounds().AsRaw())
+					assert.Equal(t, 4, dp.BucketCounts().Len())
+					assert.Equal(t, uint64(1), dp.BucketCounts().At(0))
+					assert.InDelta(t, float64(1), dp.Min(), 0.01)
+					assert.InDelta(t, float64(1), dp.Max(), 0.01)
 				case "metric.input_type":
 					if tt.name != "reaggregate_set" {
 						assert.False(t, validatedMetrics["metric.input_type"], "Found a duplicate in the metrics slice: metric.input_type")
@@ -501,6 +533,55 @@ func TestMetricsBuilder(t *testing.T) {
 						case "max":
 							assert.InDelta(t, float64(3), dp.DoubleValue(), 0.01)
 						}
+						_, ok := dp.Attributes().Get("string_attr")
+						assert.False(t, ok)
+						_, ok = dp.Attributes().Get("boolean_attr")
+						assert.False(t, ok)
+					}
+				case "reaggregate.histogram":
+					if tt.name != "reaggregate_set" {
+						assert.False(t, validatedMetrics["reaggregate.histogram"], "Found a duplicate in the metrics slice: reaggregate.histogram")
+						validatedMetrics["reaggregate.histogram"] = true
+						assert.Equal(t, pmetric.MetricTypeHistogram, mi.Type())
+						assert.Equal(t, 1, mi.Histogram().DataPoints().Len())
+						assert.Equal(t, "Histogram metric for testing spatial reaggregation", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Histogram().AggregationTemporality())
+						dp := mi.Histogram().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						assert.Equal(t, uint64(1), dp.Count())
+						assert.InDelta(t, float64(1), dp.Sum(), 0.01)
+						assert.Equal(t, []float64{0.5, 5}, dp.ExplicitBounds().AsRaw())
+						assert.Equal(t, 3, dp.BucketCounts().Len())
+						assert.Equal(t, uint64(1), dp.BucketCounts().At(0))
+						assert.InDelta(t, float64(1), dp.Min(), 0.01)
+						assert.InDelta(t, float64(1), dp.Max(), 0.01)
+						stringAttrAttrVal, ok := dp.Attributes().Get("string_attr")
+						assert.True(t, ok)
+						assert.Equal(t, "string_attr-val", stringAttrAttrVal.Str())
+						booleanAttrAttrVal, ok := dp.Attributes().Get("boolean_attr")
+						assert.True(t, ok)
+						assert.True(t, booleanAttrAttrVal.Bool())
+					} else {
+						assert.False(t, validatedMetrics["reaggregate.histogram"], "Found a duplicate in the metrics slice: reaggregate.histogram")
+						validatedMetrics["reaggregate.histogram"] = true
+						assert.Equal(t, pmetric.MetricTypeHistogram, mi.Type())
+						// 2 points: the merged one above, plus one with a different timestamp that must not have merged with it.
+						assert.Equal(t, 2, mi.Histogram().DataPoints().Len())
+						assert.Equal(t, ts+1, mi.Histogram().DataPoints().At(1).Timestamp())
+						assert.Equal(t, "Histogram metric for testing spatial reaggregation", mi.Description())
+						assert.Equal(t, "s", mi.Unit())
+						assert.Equal(t, pmetric.AggregationTemporalityCumulative, mi.Histogram().AggregationTemporality())
+						dp := mi.Histogram().DataPoints().At(0)
+						assert.Equal(t, start, dp.StartTimestamp())
+						assert.Equal(t, ts, dp.Timestamp())
+						// histograms always merge: counts, sums and buckets add up, min and max are kept.
+						assert.Equal(t, uint64(4), dp.Count())
+						assert.InDelta(t, float64(4), dp.Sum(), 0.01)
+						assert.Equal(t, uint64(4), dp.BucketCounts().At(0))
+						assert.InDelta(t, float64(1), dp.Min(), 0.01)
+						assert.InDelta(t, float64(3), dp.Max(), 0.01)
 						_, ok := dp.Attributes().Get("string_attr")
 						assert.False(t, ok)
 						_, ok = dp.Attributes().Get("boolean_attr")
@@ -701,4 +782,10 @@ func TestMetricsBuilder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateHistogramBucketCounts(t *testing.T) {
+	require.NoError(t, validateHistogramBucketCounts(3, []uint64{1, 2}, 1))
+	require.EqualError(t, validateHistogramBucketCounts(3, []uint64{3}, 1), "got 1 bucket counts, want 2 (one more than the bucket boundaries)")
+	require.EqualError(t, validateHistogramBucketCounts(3, []uint64{1, 1}, 1), "bucket counts add up to 2, want count 3")
 }

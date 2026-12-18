@@ -6,10 +6,21 @@ package {{ .Package }}
 {{- range $name, $metric := .Metrics }}{{- if hasAggregatableAttributes $metric.Attributes }}{{- $hasReagMetrics = true }}{{- end }}{{- end }}
 {{- $hasMigrations := false }}
 {{- range $name, $metric := .Metrics }}{{- if $metric.Migration }}{{- $hasMigrations = true }}{{- end }}{{- end }}
+{{- $hasHistograms := false }}
+{{- $hasReagNumberMetrics := false }}
+{{- $hasReagHistograms := false }}
+{{- range $name, $metric := .Metrics }}
+{{- if $metric.Histogram }}{{- $hasHistograms = true }}{{- end }}
+{{- if hasAggregatableAttributes $metric.Attributes }}
+{{- if $metric.Histogram }}{{- $hasReagHistograms = true }}{{- else }}{{- $hasReagNumberMetrics = true }}{{- end }}
+{{- end }}
+{{- end }}
 
 import (
 	{{- if .Metrics | parseImportsRequired }}
 	"strconv"
+	{{- end }}
+	{{- if or (.Metrics | parseImportsRequired) $hasHistograms }}
 	"fmt"
 	{{- end }}
 	"time"
@@ -44,9 +55,20 @@ const (
 	AggregationStrategyMax = "max"
 )
 
-{{- if $hasReagMetrics }}
+{{- if $hasReagNumberMetrics }}
 // dataPointKey hashes dp's attributes and timestamps for O(1) dedup lookup.
 func dataPointKey(dp pmetric.NumberDataPoint) uint64 {
+	return xhash.Hash64(
+		xhash.WithMap(dp.Attributes()),
+		xhash.WithUint64(uint64(dp.StartTimestamp())),
+		xhash.WithUint64(uint64(dp.Timestamp())),
+	)
+}
+{{- end }}
+
+{{- if $hasReagHistograms }}
+// histogramDataPointKey hashes dp's attributes and timestamps for O(1) dedup lookup.
+func histogramDataPointKey(dp pmetric.HistogramDataPoint) uint64 {
 	return xhash.Hash64(
 		xhash.WithMap(dp.Attributes()),
 		xhash.WithUint64(uint64(dp.StartTimestamp())),
@@ -141,6 +163,48 @@ func With{{ .Render }}MetricAttribute({{ .RenderUnexported }}AttributeValue {{ (
 {{ end }}
 {{ end }}
 
+{{ if $hasHistograms }}
+// HistogramDataPointOption sets an optional field of a histogram data point.
+type HistogramDataPointOption interface {
+	apply(pmetric.HistogramDataPoint)
+}
+
+type histogramDataPointOptionFunc func(pmetric.HistogramDataPoint)
+
+func (hdpof histogramDataPointOptionFunc) apply(dp pmetric.HistogramDataPoint) {
+	hdpof(dp)
+}
+
+// WithHistogramMin sets the minimum value recorded in a histogram data point.
+func WithHistogramMin(minVal float64) HistogramDataPointOption {
+	return histogramDataPointOptionFunc(func(dp pmetric.HistogramDataPoint) {
+		dp.SetMin(minVal)
+	})
+}
+
+// WithHistogramMax sets the maximum value recorded in a histogram data point.
+func WithHistogramMax(maxVal float64) HistogramDataPointOption {
+	return histogramDataPointOptionFunc(func(dp pmetric.HistogramDataPoint) {
+		dp.SetMax(maxVal)
+	})
+}
+
+// validateHistogramBucketCounts checks bucketCounts against the number of bucket boundaries and the count.
+func validateHistogramBucketCounts(count uint64, bucketCounts []uint64, numBoundaries int) error {
+	if len(bucketCounts) != numBoundaries+1 {
+		return fmt.Errorf("got %d bucket counts, want %d (one more than the bucket boundaries)", len(bucketCounts), numBoundaries+1)
+	}
+	var total uint64
+	for _, c := range bucketCounts {
+		total += c
+	}
+	if total != count {
+		return fmt.Errorf("bucket counts add up to %d, want count %d", total, count)
+	}
+	return nil
+}
+{{ end }}
+
 {{ range $name, $metric := .Metrics }}
 {{- $metricReag := hasAggregatableAttributes $metric.Attributes -}}
 type metric{{ $name.Render }} struct {
@@ -148,7 +212,9 @@ type metric{{ $name.Render }} struct {
 	config                   {{ $name.Render }}MetricConfig // metric config provided by user.
 	capacity                 int // max observed number of data points added to the metric.
 	{{- if $metricReag }}
+	{{- if not $metric.Histogram }}
 	aggDataPoints            []{{ $metric.Data.MetricValueType.BasicType }} // slice containing number of aggregated datapoints at each index
+	{{- end }}
 	dpIndex                  map[uint64]int // maps a data point's hash to its index, for O(1) dedup lookup.
 	{{- end }}
 }
@@ -169,13 +235,77 @@ func (m *metric{{ $name.Render }}) init() {
 	m.data.{{ $metric.Data.Type }}().DataPoints().EnsureCapacity(m.capacity)
 	{{- end }}
 	{{- if $metricReag }}
+	{{- if not $metric.Histogram }}
 	m.aggDataPoints = m.aggDataPoints[:0]
+	{{- end }}
 	m.dpIndex = make(map[uint64]int, m.capacity)
 	{{- end }}
 }
 
 {{/* This function changed in a major way, so instead of gating individual lines of code the original is being included */}}
-{{- if $metricReag }}
+{{- if $metric.Histogram }}
+func (m *metric{{ $name.Render }}) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, count uint64, sum float64, bucketCounts []uint64
+{{- range $metric.Attributes -}}, {{ .RenderUnexported }}AttributeValue {{ (attributeInfo .).Type.Primitive }}{{ end -}}
+, opts ...HistogramDataPointOption) error {
+	if err := validateHistogramBucketCounts(count, bucketCounts, {{ len $metric.Histogram.Boundaries }}); err != nil {
+		return fmt.Errorf("invalid data point for metric {{ $name.EmittedName }}: %w", err)
+	}
+	if !m.config.Enabled {
+		return nil
+	}
+	{{- if $metricReag }}
+	dp := pmetric.NewHistogramDataPoint()
+	{{- else }}
+	dp := m.data.Histogram().DataPoints().AppendEmpty()
+	{{- end }}
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetCount(count)
+	dp.SetSum(sum)
+	dp.ExplicitBounds().FromRaw([]float64{ {{- range $i, $b := $metric.Histogram.Boundaries }}{{ if $i }}, {{ end }}{{ $b }}{{ end -}} })
+	dp.BucketCounts().FromRaw(bucketCounts)
+	for _, op := range opts {
+		op.apply(dp)
+	}
+	{{- range $metric.Attributes }}
+	{{- if $metricReag }}
+	if slices.Contains(m.config.EnabledAttributes, {{ $name.Render }}MetricAttributeKey{{ .Render }}) {
+		{{- template "putAttribute" . }}
+	}
+	{{- else }}
+	{{- template "putAttribute" . }}
+	{{- end }}
+	{{- end }}
+	{{- if $metricReag }}
+
+	key := histogramDataPointKey(dp)
+	dps := m.data.Histogram().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		// All data points of a metric share its bucket boundaries, so they merge bucket by bucket.
+		dpi := dps.At(i)
+		dpi.SetCount(dpi.Count() + dp.Count())
+		dpi.SetSum(dpi.Sum() + dp.Sum())
+		for j := 0; j < dpi.BucketCounts().Len(); j++ {
+			dpi.BucketCounts().SetAt(j, dpi.BucketCounts().At(j)+dp.BucketCounts().At(j))
+		}
+		if dpi.HasMin() && dp.HasMin() {
+			dpi.SetMin(min(dpi.Min(), dp.Min()))
+		} else {
+			dpi.RemoveMin()
+		}
+		if dpi.HasMax() && dp.HasMax() {
+			dpi.SetMax(max(dpi.Max(), dp.Max()))
+		} else {
+			dpi.RemoveMax()
+		}
+		return nil
+	}
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+	{{- end }}
+	return nil
+}
+{{- else if $metricReag }}
 {{- $legacyAttrsReag := getLegacyAttributes $name }}
 func (m *metric{{ $name.Render }}) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, val {{ $metric.Data.MetricValueType.BasicType }}
 {{- range $metric.Attributes -}}{{- if not (attributeInfo .).IsConditional -}}, {{ .RenderUnexported }}AttributeValue {{ (attributeInfo .).Type.Primitive }}{{ end }}{{ end -}}
@@ -300,7 +430,7 @@ func (m *metric{{ $name.Render }}) updateCapacity() {
 
 // emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
 func (m *metric{{ $name.Render }}) emit(metrics pmetric.MetricSlice) {
-	{{- if $metricReag }}
+	{{- if and $metricReag (not $metric.Histogram) }}
 	if m.config.Enabled && m.data.{{ $metric.Data.Type }}().DataPoints().Len() > 0 {
 		if m.config.AggregationStrategy == AggregationStrategyAvg {
 			for i, aggCount := range m.aggDataPoints {
@@ -532,6 +662,14 @@ func WithStartTimeOverride(start pcommon.Timestamp) ResourceMetricsOption {
 				dps = metrics.At(i).Gauge().DataPoints()
 			case pmetric.MetricTypeSum:
 				dps = metrics.At(i).Sum().DataPoints()
+			{{- if $hasHistograms }}
+			case pmetric.MetricTypeHistogram:
+				hdps := metrics.At(i).Histogram().DataPoints()
+				for j := 0; j < hdps.Len(); j++ {
+					hdps.At(j).SetStartTimestamp(start)
+				}
+				continue
+			{{- end }}
 			}
 			for j := 0; j < dps.Len(); j++ {
 				dps.At(j).SetStartTimestamp(start)
@@ -609,12 +747,17 @@ func (mb *MetricsBuilder) Emit(options ...ResourceMetricsOption) pmetric.Metrics
 {{ range $name, $metric := .Metrics -}}
 {{ if or (not $metric.Versioned) (hasIndependentValue $name) }}
 // Record{{ $name.Render }}DataPoint adds a data point to {{ $name }} metric.
+{{- if $metric.Histogram }}
+// It returns an error if bucketCounts does not have one more element than the metric's bucket boundaries
+// or does not add up to count.
+{{- end }}
 {{- if $metric.Entity }}
 //
 // Deprecated: Use mb.For{{ publicVar $metric.Entity }}(entity).Record{{ $name.Render }}DataPoint(...) instead.
 {{- end }}
 func (mb *MetricsBuilder) Record{{ $name.Render }}DataPoint(ts pcommon.Timestamp
-	{{- if $metric.Data.HasMetricInputType }}, inputVal {{ $metric.Data.MetricInputType.String }}
+	{{- if $metric.Histogram }}, count uint64, sum float64, bucketCounts []uint64
+	{{- else if $metric.Data.HasMetricInputType }}, inputVal {{ $metric.Data.MetricInputType.String }}
 	{{- else }}, val {{ $metric.Data.MetricValueType.BasicType }}
 	{{- end }}
 	{{- range $metric.Attributes -}}
@@ -636,8 +779,11 @@ func (mb *MetricsBuilder) Record{{ $name.Render }}DataPoint(ts pcommon.Timestamp
 	{{- if $metric.HasConditionalAttributes $.Attributes -}}
 	, options... MetricAttributeOption
 	{{- end -}}
+	{{- if $metric.Histogram -}}
+	, opts ...HistogramDataPointOption
+	{{- end -}}
 	)
-	{{- if $metric.Data.HasMetricInputType }} error{{ end }} {
+	{{- if or $metric.Data.HasMetricInputType $metric.Histogram }} error{{ end }} {
 	{{- if $metric.Data.HasMetricInputType }}
 	{{- if eq $metric.Data.MetricValueType.BasicType "float64" }}
 	val, err := strconv.ParseFloat(inputVal, 64)
@@ -704,7 +850,7 @@ func (mb *MetricsBuilder) Record{{ $name.Render }}DataPoint(ts pcommon.Timestamp
 	{{- end }}
 	{{- else }}
 	{{- $selfLegacyAttrs := getLegacyAttributes $name }}
-	mb.metric{{ $name.Render }}.recordDataPoint(mb.startTime, ts, val
+	{{ if $metric.Histogram }}return {{ end }}mb.metric{{ $name.Render }}.recordDataPoint(mb.startTime, ts, {{ if $metric.Histogram }}count, sum, bucketCounts{{ else }}val{{ end }}
 		{{- range $metric.Attributes -}}
 		{{- if not (attributeInfo .).IsConditional -}}
 		, {{ .RenderUnexported }}AttributeValue{{ if (attributeInfo .).Enum }}.String(){{ end }}
@@ -712,6 +858,9 @@ func (mb *MetricsBuilder) Record{{ $name.Render }}DataPoint(ts pcommon.Timestamp
 		{{- end -}}
 		{{- if $metric.HasConditionalAttributes $.Attributes -}}
 		, options...
+		{{- end -}}
+		{{- if $metric.Histogram -}}
+		, opts...
 		{{- end -}}
 		{{- if $selfLegacyAttrs -}}
 		, false

@@ -34,6 +34,15 @@ func dataPointKey(dp pmetric.NumberDataPoint) uint64 {
 	)
 }
 
+// histogramDataPointKey hashes dp's attributes and timestamps for O(1) dedup lookup.
+func histogramDataPointKey(dp pmetric.HistogramDataPoint) uint64 {
+	return xhash.Hash64(
+		xhash.WithMap(dp.Attributes()),
+		xhash.WithUint64(uint64(dp.StartTimestamp())),
+		xhash.WithUint64(uint64(dp.Timestamp())),
+	)
+}
+
 // AttributeEnumAttr specifies the value enum_attr attribute.
 type AttributeEnumAttr int
 
@@ -118,6 +127,9 @@ var MetricsInfo = metricsInfo{
 	DefaultMetricToBeRemoved: metricInfo{
 		Name: "default.metric.to_be_removed",
 	},
+	HistogramMetric: metricInfo{
+		Name: "histogram.metric",
+	},
 	MetricInputType: metricInfo{
 		Name:       "metric.input_type",
 		Attributes: []string{"string_attr", "overridden_int_attr", "enum_attr", "slice_attr", "map_attr"},
@@ -128,6 +140,10 @@ var MetricsInfo = metricsInfo{
 	},
 	OptionalMetricEmptyUnit: metricInfo{
 		Name:       "optional.metric.empty_unit",
+		Attributes: []string{"string_attr", "boolean_attr"},
+	},
+	ReaggregateHistogram: metricInfo{
+		Name:       "reaggregate.histogram",
 		Attributes: []string{"string_attr", "boolean_attr"},
 	},
 	ReaggregateMetric: metricInfo{
@@ -151,9 +167,11 @@ var MetricsInfo = metricsInfo{
 type metricsInfo struct {
 	DefaultMetric                 metricInfo
 	DefaultMetricToBeRemoved      metricInfo
+	HistogramMetric               metricInfo
 	MetricInputType               metricInfo
 	OptionalMetric                metricInfo
 	OptionalMetricEmptyUnit       metricInfo
+	ReaggregateHistogram          metricInfo
 	ReaggregateMetric             metricInfo
 	ReaggregateMetricWithRequired metricInfo
 	SystemCPUTime                 metricInfo
@@ -185,6 +203,46 @@ func WithConditionalStringAttrMetricAttribute(conditionalStringAttrAttributeValu
 	return metricAttributeOptionFunc(func(dp pmetric.NumberDataPoint) {
 		dp.Attributes().PutStr("conditional_string_attr", conditionalStringAttrAttributeValue)
 	})
+}
+
+// HistogramDataPointOption sets an optional field of a histogram data point.
+type HistogramDataPointOption interface {
+	apply(pmetric.HistogramDataPoint)
+}
+
+type histogramDataPointOptionFunc func(pmetric.HistogramDataPoint)
+
+func (hdpof histogramDataPointOptionFunc) apply(dp pmetric.HistogramDataPoint) {
+	hdpof(dp)
+}
+
+// WithHistogramMin sets the minimum value recorded in a histogram data point.
+func WithHistogramMin(minVal float64) HistogramDataPointOption {
+	return histogramDataPointOptionFunc(func(dp pmetric.HistogramDataPoint) {
+		dp.SetMin(minVal)
+	})
+}
+
+// WithHistogramMax sets the maximum value recorded in a histogram data point.
+func WithHistogramMax(maxVal float64) HistogramDataPointOption {
+	return histogramDataPointOptionFunc(func(dp pmetric.HistogramDataPoint) {
+		dp.SetMax(maxVal)
+	})
+}
+
+// validateHistogramBucketCounts checks bucketCounts against the number of bucket boundaries and the count.
+func validateHistogramBucketCounts(count uint64, bucketCounts []uint64, numBoundaries int) error {
+	if len(bucketCounts) != numBoundaries+1 {
+		return fmt.Errorf("got %d bucket counts, want %d (one more than the bucket boundaries)", len(bucketCounts), numBoundaries+1)
+	}
+	var total uint64
+	for _, c := range bucketCounts {
+		total += c
+	}
+	if total != count {
+		return fmt.Errorf("bucket counts add up to %d, want count %d", total, count)
+	}
+	return nil
 }
 
 type metricDefaultMetric struct {
@@ -342,6 +400,67 @@ func (m *metricDefaultMetricToBeRemoved) emit(metrics pmetric.MetricSlice) {
 
 func newMetricDefaultMetricToBeRemoved(cfg DefaultMetricToBeRemovedMetricConfig) metricDefaultMetricToBeRemoved {
 	m := metricDefaultMetricToBeRemoved{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricHistogramMetric struct {
+	data     pmetric.Metric              // data buffer for generated metric.
+	config   HistogramMetricMetricConfig // metric config provided by user.
+	capacity int                         // max observed number of data points added to the metric.
+}
+
+// init fills histogram.metric metric with initial data.
+func (m *metricHistogramMetric) init() {
+	m.data.SetName("histogram.metric")
+	m.data.SetDescription("Histogram metric enabled by default.")
+	m.data.SetUnit("s")
+	m.data.SetEmptyHistogram()
+	m.data.Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+}
+
+func (m *metricHistogramMetric) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, count uint64, sum float64, bucketCounts []uint64, opts ...HistogramDataPointOption) error {
+	if err := validateHistogramBucketCounts(count, bucketCounts, 3); err != nil {
+		return fmt.Errorf("invalid data point for metric histogram.metric: %w", err)
+	}
+	if !m.config.Enabled {
+		return nil
+	}
+	dp := m.data.Histogram().DataPoints().AppendEmpty()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetCount(count)
+	dp.SetSum(sum)
+	dp.ExplicitBounds().FromRaw([]float64{0.1, 1, 10})
+	dp.BucketCounts().FromRaw(bucketCounts)
+	for _, op := range opts {
+		op.apply(dp)
+	}
+	return nil
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricHistogramMetric) updateCapacity() {
+	if m.data.Histogram().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Histogram().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricHistogramMetric) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Histogram().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricHistogramMetric(cfg HistogramMetricMetricConfig) metricHistogramMetric {
+	m := metricHistogramMetric{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -641,6 +760,101 @@ func (m *metricOptionalMetricEmptyUnit) emit(metrics pmetric.MetricSlice) {
 
 func newMetricOptionalMetricEmptyUnit(cfg OptionalMetricEmptyUnitMetricConfig) metricOptionalMetricEmptyUnit {
 	m := metricOptionalMetricEmptyUnit{config: cfg}
+
+	if cfg.Enabled {
+		m.data = pmetric.NewMetric()
+		m.init()
+	}
+	return m
+}
+
+type metricReaggregateHistogram struct {
+	data     pmetric.Metric                   // data buffer for generated metric.
+	config   ReaggregateHistogramMetricConfig // metric config provided by user.
+	capacity int                              // max observed number of data points added to the metric.
+	dpIndex  map[uint64]int                   // maps a data point's hash to its index, for O(1) dedup lookup.
+}
+
+// init fills reaggregate.histogram metric with initial data.
+func (m *metricReaggregateHistogram) init() {
+	m.data.SetName("reaggregate.histogram")
+	m.data.SetDescription("Histogram metric for testing spatial reaggregation")
+	m.data.SetUnit("s")
+	m.data.SetEmptyHistogram()
+	m.data.Histogram().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	m.data.Histogram().DataPoints().EnsureCapacity(m.capacity)
+	m.dpIndex = make(map[uint64]int, m.capacity)
+}
+
+func (m *metricReaggregateHistogram) recordDataPoint(start pcommon.Timestamp, ts pcommon.Timestamp, count uint64, sum float64, bucketCounts []uint64, stringAttrAttributeValue string, booleanAttrAttributeValue bool, opts ...HistogramDataPointOption) error {
+	if err := validateHistogramBucketCounts(count, bucketCounts, 2); err != nil {
+		return fmt.Errorf("invalid data point for metric reaggregate.histogram: %w", err)
+	}
+	if !m.config.Enabled {
+		return nil
+	}
+	dp := pmetric.NewHistogramDataPoint()
+	dp.SetStartTimestamp(start)
+	dp.SetTimestamp(ts)
+	dp.SetCount(count)
+	dp.SetSum(sum)
+	dp.ExplicitBounds().FromRaw([]float64{0.5, 5})
+	dp.BucketCounts().FromRaw(bucketCounts)
+	for _, op := range opts {
+		op.apply(dp)
+	}
+	if slices.Contains(m.config.EnabledAttributes, ReaggregateHistogramMetricAttributeKeyStringAttr) {
+		dp.Attributes().PutStr("string_attr", stringAttrAttributeValue)
+	}
+	if slices.Contains(m.config.EnabledAttributes, ReaggregateHistogramMetricAttributeKeyBooleanAttr) {
+		dp.Attributes().PutBool("boolean_attr", booleanAttrAttributeValue)
+	}
+
+	key := histogramDataPointKey(dp)
+	dps := m.data.Histogram().DataPoints()
+	if i, ok := m.dpIndex[key]; ok {
+		// All data points of a metric share its bucket boundaries, so they merge bucket by bucket.
+		dpi := dps.At(i)
+		dpi.SetCount(dpi.Count() + dp.Count())
+		dpi.SetSum(dpi.Sum() + dp.Sum())
+		for j := 0; j < dpi.BucketCounts().Len(); j++ {
+			dpi.BucketCounts().SetAt(j, dpi.BucketCounts().At(j)+dp.BucketCounts().At(j))
+		}
+		if dpi.HasMin() && dp.HasMin() {
+			dpi.SetMin(min(dpi.Min(), dp.Min()))
+		} else {
+			dpi.RemoveMin()
+		}
+		if dpi.HasMax() && dp.HasMax() {
+			dpi.SetMax(max(dpi.Max(), dp.Max()))
+		} else {
+			dpi.RemoveMax()
+		}
+		return nil
+	}
+	m.dpIndex[key] = dps.Len()
+	dp.MoveTo(dps.AppendEmpty())
+	return nil
+}
+
+// updateCapacity saves max length of data point slices that will be used for the slice capacity.
+func (m *metricReaggregateHistogram) updateCapacity() {
+	if m.data.Histogram().DataPoints().Len() > m.capacity {
+		m.capacity = m.data.Histogram().DataPoints().Len()
+	}
+}
+
+// emit appends recorded metric data to a metrics slice and prepares it for recording another set of data points.
+func (m *metricReaggregateHistogram) emit(metrics pmetric.MetricSlice) {
+	if m.config.Enabled && m.data.Histogram().DataPoints().Len() > 0 {
+		m.updateCapacity()
+		m.data.MoveTo(metrics.AppendEmpty())
+		m.init()
+	}
+}
+
+func newMetricReaggregateHistogram(cfg ReaggregateHistogramMetricConfig) metricReaggregateHistogram {
+	m := metricReaggregateHistogram{config: cfg}
 
 	if cfg.Enabled {
 		m.data = pmetric.NewMetric()
@@ -1038,9 +1252,11 @@ type MetricsBuilder struct {
 	resourceAttributeExcludeFilter      map[string]strmatch.Matcher
 	metricDefaultMetric                 metricDefaultMetric
 	metricDefaultMetricToBeRemoved      metricDefaultMetricToBeRemoved
+	metricHistogramMetric               metricHistogramMetric
 	metricMetricInputType               metricMetricInputType
 	metricOptionalMetric                metricOptionalMetric
 	metricOptionalMetricEmptyUnit       metricOptionalMetricEmptyUnit
+	metricReaggregateHistogram          metricReaggregateHistogram
 	metricReaggregateMetric             metricReaggregateMetric
 	metricReaggregateMetricWithRequired metricReaggregateMetricWithRequired
 	metricSystemCPUTime                 metricSystemCPUTime
@@ -1096,9 +1312,11 @@ func NewMetricsBuilder(mbc MetricsBuilderConfig, settings receiver.Settings, opt
 		buildInfo:                           settings.BuildInfo,
 		metricDefaultMetric:                 newMetricDefaultMetric(mbc.Metrics.DefaultMetric),
 		metricDefaultMetricToBeRemoved:      newMetricDefaultMetricToBeRemoved(mbc.Metrics.DefaultMetricToBeRemoved),
+		metricHistogramMetric:               newMetricHistogramMetric(mbc.Metrics.HistogramMetric),
 		metricMetricInputType:               newMetricMetricInputType(mbc.Metrics.MetricInputType),
 		metricOptionalMetric:                newMetricOptionalMetric(mbc.Metrics.OptionalMetric),
 		metricOptionalMetricEmptyUnit:       newMetricOptionalMetricEmptyUnit(mbc.Metrics.OptionalMetricEmptyUnit),
+		metricReaggregateHistogram:          newMetricReaggregateHistogram(mbc.Metrics.ReaggregateHistogram),
 		metricReaggregateMetric:             newMetricReaggregateMetric(mbc.Metrics.ReaggregateMetric),
 		metricReaggregateMetricWithRequired: newMetricReaggregateMetricWithRequired(mbc.Metrics.ReaggregateMetricWithRequired),
 		metricSystemCPUTime:                 newMetricSystemCPUTime(mbc.Metrics.SystemCPUTime),
@@ -1216,6 +1434,12 @@ func WithStartTimeOverride(start pcommon.Timestamp) ResourceMetricsOption {
 				dps = metrics.At(i).Gauge().DataPoints()
 			case pmetric.MetricTypeSum:
 				dps = metrics.At(i).Sum().DataPoints()
+			case pmetric.MetricTypeHistogram:
+				hdps := metrics.At(i).Histogram().DataPoints()
+				for j := 0; j < hdps.Len(); j++ {
+					hdps.At(j).SetStartTimestamp(start)
+				}
+				continue
 			}
 			for j := 0; j < dps.Len(); j++ {
 				dps.At(j).SetStartTimestamp(start)
@@ -1238,9 +1462,11 @@ func (mb *MetricsBuilder) EmitForResource(options ...ResourceMetricsOption) {
 	ils.Metrics().EnsureCapacity(mb.metricsCapacity)
 	mb.metricDefaultMetric.emit(ils.Metrics())
 	mb.metricDefaultMetricToBeRemoved.emit(ils.Metrics())
+	mb.metricHistogramMetric.emit(ils.Metrics())
 	mb.metricMetricInputType.emit(ils.Metrics())
 	mb.metricOptionalMetric.emit(ils.Metrics())
 	mb.metricOptionalMetricEmptyUnit.emit(ils.Metrics())
+	mb.metricReaggregateHistogram.emit(ils.Metrics())
 	mb.metricReaggregateMetric.emit(ils.Metrics())
 	mb.metricReaggregateMetricWithRequired.emit(ils.Metrics())
 	mb.metricSystemCPUTime.emit(ils.Metrics())
@@ -1286,6 +1512,13 @@ func (mb *MetricsBuilder) RecordDefaultMetricToBeRemovedDataPoint(ts pcommon.Tim
 	mb.metricDefaultMetricToBeRemoved.recordDataPoint(mb.startTime, ts, val)
 }
 
+// RecordHistogramMetricDataPoint adds a data point to histogram.metric metric.
+// It returns an error if bucketCounts does not have one more element than the metric's bucket boundaries
+// or does not add up to count.
+func (mb *MetricsBuilder) RecordHistogramMetricDataPoint(ts pcommon.Timestamp, count uint64, sum float64, bucketCounts []uint64, opts ...HistogramDataPointOption) error {
+	return mb.metricHistogramMetric.recordDataPoint(mb.startTime, ts, count, sum, bucketCounts, opts...)
+}
+
 // RecordMetricInputTypeDataPoint adds a data point to metric.input_type metric.
 func (mb *MetricsBuilder) RecordMetricInputTypeDataPoint(ts pcommon.Timestamp, inputVal string, stringAttrAttributeValue string, overriddenIntAttrAttributeValue int64, enumAttrAttributeValue AttributeEnumAttr, sliceAttrAttributeValue []any, mapAttrAttributeValue map[string]any) error {
 	val, err := strconv.ParseInt(inputVal, 10, 64)
@@ -1304,6 +1537,13 @@ func (mb *MetricsBuilder) RecordOptionalMetricDataPoint(ts pcommon.Timestamp, va
 // RecordOptionalMetricEmptyUnitDataPoint adds a data point to optional.metric.empty_unit metric.
 func (mb *MetricsBuilder) RecordOptionalMetricEmptyUnitDataPoint(ts pcommon.Timestamp, val float64, stringAttrAttributeValue string, booleanAttrAttributeValue bool) {
 	mb.metricOptionalMetricEmptyUnit.recordDataPoint(mb.startTime, ts, val, stringAttrAttributeValue, booleanAttrAttributeValue)
+}
+
+// RecordReaggregateHistogramDataPoint adds a data point to reaggregate.histogram metric.
+// It returns an error if bucketCounts does not have one more element than the metric's bucket boundaries
+// or does not add up to count.
+func (mb *MetricsBuilder) RecordReaggregateHistogramDataPoint(ts pcommon.Timestamp, count uint64, sum float64, bucketCounts []uint64, stringAttrAttributeValue string, booleanAttrAttributeValue bool, opts ...HistogramDataPointOption) error {
+	return mb.metricReaggregateHistogram.recordDataPoint(mb.startTime, ts, count, sum, bucketCounts, stringAttrAttributeValue, booleanAttrAttributeValue, opts...)
 }
 
 // RecordReaggregateMetricDataPoint adds a data point to reaggregate.metric metric.

@@ -36,6 +36,9 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					DefaultMetricToBeRemoved: DefaultMetricToBeRemovedMetricConfig{
 						Enabled: true,
 					},
+					HistogramMetric: HistogramMetricMetricConfig{
+						Enabled: true,
+					},
 					MetricInputType: MetricInputTypeMetricConfig{
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategySum,
@@ -50,6 +53,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						Enabled:             true,
 						AggregationStrategy: AggregationStrategyAvg,
 						EnabledAttributes:   []OptionalMetricEmptyUnitMetricAttributeKey{OptionalMetricEmptyUnitMetricAttributeKeyStringAttr, OptionalMetricEmptyUnitMetricAttributeKeyBooleanAttr},
+					},
+					ReaggregateHistogram: ReaggregateHistogramMetricConfig{
+						Enabled:             true,
+						AggregationStrategy: AggregationStrategyAvg,
+						EnabledAttributes:   []ReaggregateHistogramMetricAttributeKey{ReaggregateHistogramMetricAttributeKeyStringAttr, ReaggregateHistogramMetricAttributeKeyBooleanAttr},
 					},
 					ReaggregateMetric: ReaggregateMetricMetricConfig{
 						Enabled:             true,
@@ -98,6 +106,9 @@ func TestMetricsBuilderConfig(t *testing.T) {
 					DefaultMetricToBeRemoved: DefaultMetricToBeRemovedMetricConfig{
 						Enabled: false,
 					},
+					HistogramMetric: HistogramMetricMetricConfig{
+						Enabled: false,
+					},
 					MetricInputType: MetricInputTypeMetricConfig{
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategySum,
@@ -112,6 +123,11 @@ func TestMetricsBuilderConfig(t *testing.T) {
 						Enabled:             false,
 						AggregationStrategy: AggregationStrategyAvg,
 						EnabledAttributes:   []OptionalMetricEmptyUnitMetricAttributeKey{OptionalMetricEmptyUnitMetricAttributeKeyStringAttr, OptionalMetricEmptyUnitMetricAttributeKeyBooleanAttr},
+					},
+					ReaggregateHistogram: ReaggregateHistogramMetricConfig{
+						Enabled:             false,
+						AggregationStrategy: AggregationStrategyAvg,
+						EnabledAttributes:   []ReaggregateHistogramMetricAttributeKey{ReaggregateHistogramMetricAttributeKeyStringAttr, ReaggregateHistogramMetricAttributeKeyBooleanAttr},
 					},
 					ReaggregateMetric: ReaggregateMetricMetricConfig{
 						Enabled:             false,
@@ -152,7 +168,7 @@ func TestMetricsBuilderConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := loadMetricsBuilderConfig(t, tt.name)
-			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(DefaultMetricMetricConfig{}, DefaultMetricToBeRemovedMetricConfig{}, MetricInputTypeMetricConfig{}, OptionalMetricMetricConfig{}, OptionalMetricEmptyUnitMetricConfig{}, ReaggregateMetricMetricConfig{}, ReaggregateMetricWithRequiredMetricConfig{}, SystemCPUTimeMetricConfig{}, SystemMemoryUsageMetricConfig{}, HostArchResourceAttributeConfig{}, MapResourceAttrResourceAttributeConfig{}, OptionalResourceAttrResourceAttributeConfig{}, SliceResourceAttrResourceAttributeConfig{}, StringEnumResourceAttrResourceAttributeConfig{}, StringResourceAttrResourceAttributeConfig{}, StringResourceAttrDisableWarningResourceAttributeConfig{}, StringResourceAttrRemoveWarningResourceAttributeConfig{}, StringResourceAttrToBeRemovedResourceAttributeConfig{}, StringResourceDisabledAttrToBeRemovedResourceAttributeConfig{}))
+			diff := cmp.Diff(tt.want, cfg, cmpopts.IgnoreUnexported(DefaultMetricMetricConfig{}, DefaultMetricToBeRemovedMetricConfig{}, HistogramMetricMetricConfig{}, MetricInputTypeMetricConfig{}, OptionalMetricMetricConfig{}, OptionalMetricEmptyUnitMetricConfig{}, ReaggregateHistogramMetricConfig{}, ReaggregateMetricMetricConfig{}, ReaggregateMetricWithRequiredMetricConfig{}, SystemCPUTimeMetricConfig{}, SystemMemoryUsageMetricConfig{}, HostArchResourceAttributeConfig{}, MapResourceAttrResourceAttributeConfig{}, OptionalResourceAttrResourceAttributeConfig{}, SliceResourceAttrResourceAttributeConfig{}, StringEnumResourceAttrResourceAttributeConfig{}, StringResourceAttrResourceAttributeConfig{}, StringResourceAttrDisableWarningResourceAttributeConfig{}, StringResourceAttrRemoveWarningResourceAttributeConfig{}, StringResourceAttrToBeRemovedResourceAttributeConfig{}, StringResourceDisabledAttrToBeRemovedResourceAttributeConfig{}))
 			require.Emptyf(t, diff, "Config mismatch (-expected +actual):\n%s", diff)
 		})
 	}
@@ -201,6 +217,18 @@ func TestOptionalMetricEmptyUnitMetricsConfig_Validate(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "metric optional.metric.empty_unit doesn't have an attribute invalid, valid attributes: [string_attr, boolean_attr]")
 
 	cfg = DefaultMetricsConfig().OptionalMetricEmptyUnit
+	cfg.AggregationStrategy = "invalid"
+	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
+}
+
+func TestReaggregateHistogramMetricsConfig_Validate(t *testing.T) {
+	cfg := DefaultMetricsConfig().ReaggregateHistogram
+	require.NoError(t, cfg.Validate())
+
+	cfg.EnabledAttributes = []ReaggregateHistogramMetricAttributeKey{"invalid"}
+	require.ErrorContains(t, cfg.Validate(), "metric reaggregate.histogram doesn't have an attribute invalid, valid attributes: [string_attr, boolean_attr]")
+
+	cfg = DefaultMetricsConfig().ReaggregateHistogram
 	cfg.AggregationStrategy = "invalid"
 	require.ErrorContains(t, cfg.Validate(), "invalid aggregation strategy")
 }

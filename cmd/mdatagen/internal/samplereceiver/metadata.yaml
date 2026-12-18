@@ -292,6 +292,16 @@ metrics:
     warnings:
       if_enabled: This metric is deprecated and will be removed soon.
 
+  histogram.metric:
+    enabled: true
+    description: Histogram metric enabled by default.
+    unit: s
+    stability: development
+    histogram:
+      value_type: double
+      aggregation_temporality: delta
+      bucket_boundaries: [0.1, 1, 10]
+
   metric.input_type:
     enabled: true
     description: Monotonic cumulative sum int metric with string input_type enabled by default.
@@ -332,6 +342,17 @@ metrics:
     attributes: [string_attr, boolean_attr]
     warnings:
       if_configured: This metric is deprecated and will be removed soon.
+
+  reaggregate.histogram:
+    enabled: true
+    description: Histogram metric for testing spatial reaggregation
+    unit: s
+    stability: development
+    histogram:
+      value_type: double
+      aggregation_temporality: cumulative
+      bucket_boundaries: [0.5, 5]
+    attributes: [string_attr, boolean_attr]
 
   reaggregate.metric:
     enabled: true

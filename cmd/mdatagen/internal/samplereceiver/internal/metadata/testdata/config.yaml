@@ -6,6 +6,8 @@ all_set:
       attributes: ["string_attr","state","enum_attr","slice_attr","map_attr","conditional_int_attr","conditional_string_attr","opt_in_bool_attr"]
     default.metric.to_be_removed:
       enabled: true
+    histogram.metric:
+      enabled: true
     metric.input_type:
       enabled: true
       attributes: ["string_attr","state","enum_attr","slice_attr","map_attr"]
@@ -13,6 +15,9 @@ all_set:
       enabled: true
       attributes: ["string_attr","boolean_attr","boolean_attr2","conditional_string_attr"]
     optional.metric.empty_unit:
+      enabled: true
+      attributes: ["string_attr","boolean_attr"]
+    reaggregate.histogram:
       enabled: true
       attributes: ["string_attr","boolean_attr"]
     reaggregate.metric:
@@ -62,6 +67,8 @@ reaggregate_set:
       attributes: []
     default.metric.to_be_removed:
       enabled: true
+    histogram.metric:
+      enabled: true
     metric.input_type:
       enabled: true
       attributes: []
@@ -69,6 +76,9 @@ reaggregate_set:
       enabled: true
       attributes: []
     optional.metric.empty_unit:
+      enabled: true
+      attributes: []
+    reaggregate.histogram:
       enabled: true
       attributes: []
     reaggregate.metric:
@@ -118,6 +128,8 @@ none_set:
       attributes: ["string_attr","state","enum_attr","slice_attr","map_attr","conditional_int_attr","conditional_string_attr","opt_in_bool_attr"]
     default.metric.to_be_removed:
       enabled: false
+    histogram.metric:
+      enabled: false
     metric.input_type:
       enabled: false
       attributes: ["string_attr","state","enum_attr","slice_attr","map_attr"]
@@ -125,6 +137,9 @@ none_set:
       enabled: false
       attributes: ["string_attr","boolean_attr","boolean_attr2","conditional_string_attr"]
     optional.metric.empty_unit:
+      enabled: false
+      attributes: ["string_attr","boolean_attr"]
+    reaggregate.histogram:
       enabled: false
       attributes: ["string_attr","boolean_attr"]
     reaggregate.metric:

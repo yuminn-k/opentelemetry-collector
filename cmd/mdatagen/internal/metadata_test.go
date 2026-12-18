@@ -1433,3 +1433,85 @@ func TestMetadataMetricEntities(t *testing.T) {
 	require.Len(t, me, 1)
 	assert.Equal(t, "entityA", me[0].Type)
 }
+
+func TestValidateHistogramMetrics(t *testing.T) {
+	valid := func() *Histogram {
+		return &Histogram{
+			AggregationTemporality: AggregationTemporality{Aggregation: pmetric.AggregationTemporalityDelta},
+			MetricValueType:        MetricValueType{ValueType: pmetric.NumberDataPointValueTypeDouble},
+			Boundaries:             []float64{1, 10},
+		}
+	}
+	tests := []struct {
+		name    string
+		metrics map[MetricName]Metric
+		attrs   map[AttributeName]Attribute
+		wantErr string
+	}{
+		{
+			name:    "valid",
+			metrics: map[MetricName]Metric{"m": {Histogram: valid()}},
+		},
+		{
+			name: "missing aggregation_temporality",
+			metrics: map[MetricName]Metric{"m": {Histogram: func() *Histogram {
+				h := valid()
+				h.Aggregation = pmetric.AggregationTemporalityUnspecified
+				return h
+			}()}},
+			wantErr: "metric \"m\": missing required field for histogram: `aggregation_temporality`",
+		},
+		{
+			name: "missing bucket_boundaries",
+			metrics: map[MetricName]Metric{"m": {Histogram: func() *Histogram {
+				h := valid()
+				h.Boundaries = nil
+				return h
+			}()}},
+			wantErr: "metric \"m\": missing required field for histogram: `bucket_boundaries`",
+		},
+		{
+			name: "unsorted bucket_boundaries",
+			metrics: map[MetricName]Metric{"m": {Histogram: func() *Histogram {
+				h := valid()
+				h.Boundaries = []float64{10, 10}
+				return h
+			}()}},
+			wantErr: "metric \"m\": `bucket_boundaries` must be strictly increasing",
+		},
+		{
+			name: "input_type",
+			metrics: map[MetricName]Metric{"m": {Histogram: func() *Histogram {
+				h := valid()
+				h.InputType = "string"
+				return h
+			}()}},
+			wantErr: "metric \"m\": `input_type` is not supported for histogram metrics",
+		},
+		{
+			name:    "conditional attribute",
+			metrics: map[MetricName]Metric{"m": {Histogram: valid(), Signal: Signal{Attributes: []AttributeName{"a"}}}},
+			attrs:   map[AttributeName]Attribute{"a": {RequirementLevel: AttributeRequirementLevelConditionallyRequired}},
+			wantErr: "metric \"m\": conditionally required attributes are not supported for histogram metrics",
+		},
+		{
+			name: "migration target",
+			metrics: map[MetricName]Metric{
+				"m":   {Histogram: valid()},
+				"old": {Histogram: valid(), Migration: &MetricMigration{To: "m"}},
+			},
+			wantErr: "metric \"m\": `migration` is not supported for histogram metrics",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			md := &Metadata{Metrics: tt.metrics, Attributes: tt.attrs}
+			err := md.validateHistogramMetrics()
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}

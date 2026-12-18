@@ -50,9 +50,11 @@ This is where warnings are described.
 | ------- | ---- | ------- | -------- | ----------- |
 | `default.metric` | object (see [metrics.default.metric](#metrics.default.metric)) |  | no | DefaultMetricMetricConfig provides config for the default.metric metric. |
 | `default.metric.to_be_removed` | object (see [metrics.default.metric.to_be_removed](#metrics.default.metric.to_be_removed)) |  | no | DefaultMetricToBeRemovedMetricConfig provides config for the default.metric.to_be_removed metric. |
+| `histogram.metric` | object (see [metrics.histogram.metric](#metrics.histogram.metric)) |  | no | HistogramMetricMetricConfig provides config for the histogram.metric metric. |
 | `metric.input_type` | object (see [metrics.metric.input_type](#metrics.metric.input_type)) |  | no | MetricInputTypeMetricConfig provides config for the metric.input_type metric. |
 | `optional.metric` | object (see [metrics.optional.metric](#metrics.optional.metric)) |  | no | OptionalMetricMetricConfig provides config for the optional.metric metric. |
 | `optional.metric.empty_unit` | object (see [metrics.optional.metric.empty_unit](#metrics.optional.metric.empty_unit)) |  | no | OptionalMetricEmptyUnitMetricConfig provides config for the optional.metric.empty_unit metric. |
+| `reaggregate.histogram` | object (see [metrics.reaggregate.histogram](#metrics.reaggregate.histogram)) |  | no | ReaggregateHistogramMetricConfig provides config for the reaggregate.histogram metric. |
 | `reaggregate.metric` | object (see [metrics.reaggregate.metric](#metrics.reaggregate.metric)) |  | no | ReaggregateMetricMetricConfig provides config for the reaggregate.metric metric. |
 | `reaggregate.metric.with_required` | object (see [metrics.reaggregate.metric.with_required](#metrics.reaggregate.metric.with_required)) |  | no | ReaggregateMetricWithRequiredMetricConfig provides config for the reaggregate.metric.with_required metric. |
 | `system.cpu.time` | object (see [metrics.system.cpu.time](#metrics.system.cpu.time)) |  | no | SystemCPUTimeMetricConfig provides config for the system.cpu.time metric. |
@@ -66,6 +68,11 @@ This is where warnings are described.
 | `attributes` | []string (one of: string_attr, state, enum_attr, slice_attr, map_attr, conditional_int_attr, conditional_string_attr, opt_in_bool_attr) | [string_attr, state, enum_attr, slice_attr, map_attr, conditional_int_attr, conditional_string_attr] | no |  |
 
 ### <a id="metrics.default.metric.to_be_removed"></a>metrics.default.metric.to_be_removed
+| Setting | Type | Default | Required | Description |
+| ------- | ---- | ------- | -------- | ----------- |
+| `enabled` | bool | true | no |  |
+
+### <a id="metrics.histogram.metric"></a>metrics.histogram.metric
 | Setting | Type | Default | Required | Description |
 | ------- | ---- | ------- | -------- | ----------- |
 | `enabled` | bool | true | no |  |
@@ -88,6 +95,13 @@ This is where warnings are described.
 | Setting | Type | Default | Required | Description |
 | ------- | ---- | ------- | -------- | ----------- |
 | `enabled` | bool | false | no |  |
+| `aggregation_strategy` | string (one of: sum, avg, min, max) | avg | no |  |
+| `attributes` | []string (one of: string_attr, boolean_attr) | [string_attr, boolean_attr] | no |  |
+
+### <a id="metrics.reaggregate.histogram"></a>metrics.reaggregate.histogram
+| Setting | Type | Default | Required | Description |
+| ------- | ---- | ------- | -------- | ----------- |
+| `enabled` | bool | true | no |  |
 | `aggregation_strategy` | string (one of: sum, avg, min, max) | avg | no |  |
 | `attributes` | []string (one of: string_attr, boolean_attr) | [string_attr, boolean_attr] | no |  |
 

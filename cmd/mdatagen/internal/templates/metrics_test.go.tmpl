@@ -4,8 +4,10 @@ package {{ .Package }}
 
 {{- $hasReagMetrics := false }}
 {{- $hasVersionedMetrics := false }}
+{{- $hasHistograms := false }}
 {{- range $name, $metric := .Metrics }}{{- if hasAggregatableAttributes $metric.Attributes }}{{- $hasReagMetrics = true }}{{- end }}
 {{- if $metric.Migration }}{{ $hasVersionedMetrics = true }}{{- end }}
+{{- if $metric.Histogram }}{{ $hasHistograms = true }}{{- end }}
 {{- end }}
 
 import (
@@ -17,8 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	{{- if $hasVersionedMetrics }}
+	{{- if or $hasVersionedMetrics $hasHistograms }}
 	"github.com/stretchr/testify/require"
+	{{- end }}
+	{{- if $hasVersionedMetrics }}
 	"go.opentelemetry.io/collector/featuregate"
 	{{- end }}
 	{{- if or isReceiver isScraper isConnector }}
@@ -204,7 +208,7 @@ func TestMetricsBuilder(t *testing.T) {
 			if tt.name != "all_set" {
 				{{ if $metric.Enabled }}defaultMetricsCount++{{ end }}
 				allMetricsCount++
-				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ if $metric.Data.HasMetricInputType }}"1"{{ else }}1{{ end }}
+				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ $metric.TestValue 1 }}
 				{{- range $metric.Attributes -}}
 				{{- if not (attributeInfo .).IsConditional -}}
 				, {{- template "getAttributeValue" . -}}
@@ -240,7 +244,7 @@ func TestMetricsBuilder(t *testing.T) {
 			{{- else }}
 			{{ if $metric.Enabled }}defaultMetricsCount++{{ end }}
 			allMetricsCount++
-			{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ if $metric.Data.HasMetricInputType }}"1"{{ else }}1{{ end }}
+			{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ $metric.TestValue 1 }}
 			{{- range $metric.Attributes -}}
 			{{- if not (attributeInfo .).IsConditional -}}
 				, {{- template "getAttributeValue" . -}}
@@ -251,10 +255,13 @@ func TestMetricsBuilder(t *testing.T) {
 				, With{{ .Render }}MetricAttribute({{- template "getConditionalAttributeValue" . -}})
 			{{- end -}}
 			{{- end -}}
+			{{- if $metric.Histogram -}}
+				, WithHistogramMin(1), WithHistogramMax(1)
+			{{- end -}}
 			)
 			{{- if hasAggregatableAttributes $metric.Attributes }}
 			if tt.name == "reaggregate_set" {
-				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ if $metric.Data.HasMetricInputType }}"3"{{ else }}3{{ end }}
+				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts, {{ $metric.TestValue 3 }}
 				{{- range $metric.Attributes -}}
 				{{- if not (attributeInfo .).IsConditional -}}
 					{{- if (attributeInfo .).IsRequired -}}
@@ -268,10 +275,13 @@ func TestMetricsBuilder(t *testing.T) {
 				{{- if (attributeInfo .).IsConditional -}}
 					, With{{ .Render }}MetricAttribute({{- template "getConditionalAttributeValue" . -}})
 				{{- end -}}
+				{{- end -}}
+				{{- if $metric.Histogram -}}
+					, WithHistogramMin(3), WithHistogramMax(3)
 				{{- end -}}
 				)
 				// a different timestamp is a different key: must not merge with the above.
-				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts+1, {{ if $metric.Data.HasMetricInputType }}"3"{{ else }}3{{ end }}
+				{{ if $metric.Entity }}eb{{ publicVar $metric.Entity }}{{ else }}mb{{ end }}.Record{{ $name.Render }}DataPoint(ts+1, {{ $metric.TestValue 3 }}
 				{{- range $metric.Attributes -}}
 				{{- if not (attributeInfo .).IsConditional -}}
 					{{- if (attributeInfo .).IsRequired -}}
@@ -285,6 +295,9 @@ func TestMetricsBuilder(t *testing.T) {
 				{{- if (attributeInfo .).IsConditional -}}
 					, With{{ .Render }}MetricAttribute({{- template "getConditionalAttributeValue" . -}})
 				{{- end -}}
+				{{- end -}}
+				{{- if $metric.Histogram -}}
+					, WithHistogramMin(3), WithHistogramMax(3)
 				{{- end -}}
 				)
 				assert.Equal(t, 2, mb.metric{{ $name.Render }}.data.{{ $metric.Data.Type }}().DataPoints().Len())
@@ -315,7 +328,7 @@ func TestMetricsBuilder(t *testing.T) {
 			{{- if $hasReagMetrics }}
 			if tt.name == "reaggregate_set" {
 				{{- range $name, $metric := .Metrics }}
-				{{- if hasAggregatableAttributes $metric.Attributes }}
+				{{- if and (hasAggregatableAttributes $metric.Attributes) (not $metric.Histogram) }}
 				assert.Empty(t, mb.metric{{ $name.Render }}.aggDataPoints)
 				{{- end }}
 				{{- end }}
@@ -371,11 +384,15 @@ func TestMetricsBuilder(t *testing.T) {
 						dp := mi.{{ $metric.Data.Type }}().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
+						{{- if $metric.Histogram }}
+						{{ template "assertHistogramDataPoint" $metric }}
+						{{- else }}
 						assert.Equal(t, pmetric.NumberDataPointValueType{{ $metric.Data.MetricValueType }}, dp.ValueType())
 						{{- if eq $metric.Data.MetricValueType.BasicType "float64" }}
 						assert.InDelta(t, {{ $metric.Data.MetricValueType.BasicType }}(1), dp.{{ $metric.Data.MetricValueType }}Value(), 0.01)
 						{{- else }}
 						assert.Equal(t, {{ $metric.Data.MetricValueType.BasicType }}(1), dp.{{ $metric.Data.MetricValueType }}Value())
+						{{- end }}
 						{{- end }}
 						{{- range $i, $attr := $metric.Attributes }}
 						{{- if ne (attributeInfo $attr).RequirementLevel.String "Opt-In" }}
@@ -406,6 +423,14 @@ func TestMetricsBuilder(t *testing.T) {
 						dp := mi.{{ $metric.Data.Type }}().DataPoints().At(0)
 						assert.Equal(t, start, dp.StartTimestamp())
 						assert.Equal(t, ts, dp.Timestamp())
+						{{- if $metric.Histogram }}
+						// histograms always merge: counts, sums and buckets add up, min and max are kept.
+						assert.Equal(t, uint64(4), dp.Count())
+						assert.InDelta(t, float64(4), dp.Sum(), 0.01)
+						assert.Equal(t, uint64(4), dp.BucketCounts().At(0))
+						assert.InDelta(t, float64(1), dp.Min(), 0.01)
+						assert.InDelta(t, float64(3), dp.Max(), 0.01)
+						{{- else }}
 						assert.Equal(t, pmetric.NumberDataPointValueType{{ $metric.Data.MetricValueType }}, dp.ValueType())
 						switch aggMap["{{ $name }}"] {
 						case "sum":
@@ -433,6 +458,7 @@ func TestMetricsBuilder(t *testing.T) {
 							assert.Equal(t, {{ $metric.Data.MetricValueType.BasicType }}(3), dp.{{ $metric.Data.MetricValueType }}Value())
 							{{- end }}
 						}
+						{{- end }}
 						{{- range $i, $attr := $metric.Attributes }}
 						{{- if eq (attributeInfo $attr).RequirementLevel.String "Required" }}
 						_, ok {{ if eq $i 0 }}:{{ end }}= dp.Attributes().Get("{{ (attributeInfo $attr).Name }}")
@@ -467,11 +493,15 @@ func TestMetricsBuilder(t *testing.T) {
 					dp := mi.{{ $metric.Data.Type }}().DataPoints().At(0)
 					assert.Equal(t, start, dp.StartTimestamp())
 					assert.Equal(t, ts, dp.Timestamp())
+					{{- if $metric.Histogram }}
+					{{ template "assertHistogramDataPoint" $metric }}
+					{{- else }}
 					assert.Equal(t, pmetric.NumberDataPointValueType{{ $metric.Data.MetricValueType }}, dp.ValueType())
 					{{- if eq $metric.Data.MetricValueType.BasicType "float64" }}
 					assert.InDelta(t, {{ $metric.Data.MetricValueType.BasicType }}(1), dp.{{ $metric.Data.MetricValueType }}Value(), 0.01)
 					{{- else }}
 					assert.Equal(t, {{ $metric.Data.MetricValueType.BasicType }}(1), dp.{{ $metric.Data.MetricValueType }}Value())
+					{{- end }}
 					{{- end }}
 
 					{{- range $i, $attr := $metric.Attributes }}
@@ -488,6 +518,15 @@ func TestMetricsBuilder(t *testing.T) {
 	}
 }
 
+{{- if $hasHistograms }}
+
+func TestValidateHistogramBucketCounts(t *testing.T) {
+	require.NoError(t, validateHistogramBucketCounts(3, []uint64{1, 2}, 1))
+	require.EqualError(t, validateHistogramBucketCounts(3, []uint64{3}, 1), "got 1 bucket counts, want 2 (one more than the bucket boundaries)")
+	require.EqualError(t, validateHistogramBucketCounts(3, []uint64{1, 1}, 1), "bucket counts add up to 2, want count 3")
+}
+{{- end }}
+
 {{- $hasEntityMetrics := false }}
 {{- range $name, $metric := .Metrics }}{{- if $metric.Entity }}{{- $hasEntityMetrics = true }}{{- end }}{{- end }}
 {{- if $hasEntityMetrics }}
@@ -503,7 +542,7 @@ func TestDeprecatedRecordMethods(t *testing.T) {
 
 	{{- range $name, $metric := .Metrics }}
 	{{- if $metric.Entity }}
-	mb.Record{{ $name.Render }}DataPoint(ts, {{ if $metric.Data.HasMetricInputType }}"1"{{ else }}1{{ end }}
+	mb.Record{{ $name.Render }}DataPoint(ts, {{ $metric.TestValue 1 }}
 	{{- range $metric.Attributes -}}
 	{{- if not (attributeInfo .).IsConditional -}}
 		, {{- template "getAttributeValue" . -}}

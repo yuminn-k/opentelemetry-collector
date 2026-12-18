@@ -76,3 +76,13 @@ assert.Equal(t, {{ .Attr.TestValue }}, {{ $actual }})
 	{{ . }}.enabledSetByUser = parser.IsSet("enabled")
 	return nil
 {{- end }}
+
+{{- define "assertHistogramDataPoint" -}}
+assert.Equal(t, uint64(1), dp.Count())
+assert.InDelta(t, float64(1), dp.Sum(), 0.01)
+assert.Equal(t, []float64{ {{- range $i, $b := .Histogram.Boundaries }}{{ if $i }}, {{ end }}{{ $b }}{{ end -}} }, dp.ExplicitBounds().AsRaw())
+assert.Equal(t, {{ inc (len .Histogram.Boundaries) }}, dp.BucketCounts().Len())
+assert.Equal(t, uint64(1), dp.BucketCounts().At(0))
+assert.InDelta(t, float64(1), dp.Min(), 0.01)
+assert.InDelta(t, float64(1), dp.Max(), 0.01)
+{{- end -}}

@@ -326,14 +326,17 @@ metrics:
     # Required: metric unit as defined by https://ucum.org/ucum.html.
     unit:
     # Required: metric type with its settings.
-    <sum|gauge>:
-      # Required for sum and gauge metrics: type of number data point values.
+    <sum|gauge|histogram>:
+      # Required: type of number data point values.
       value_type: <int|double>
       # Required for sum metric: whether the metric is monotonic (no negative delta values).
       monotonic: bool
-      # Required for sum metric: whether reported values incorporate previous measurements
+      # Required for sum and histogram metrics: whether reported values incorporate previous measurements
       # (cumulative) or not (delta).
       aggregation_temporality: <delta|cumulative>
+      # Required for histogram metrics: strictly increasing upper bounds of the histogram buckets.
+      # The generated Record method takes the count, the sum and one bucket count per bucket.
+      bucket_boundaries: [double]
        # Optional: Indicates the type the metric needs to be parsed from. If set, the generated
        # functions will parse the value from string to value_type.
       input_type: string

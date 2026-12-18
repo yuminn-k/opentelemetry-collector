@@ -383,6 +383,20 @@ func TestLoadMetadata(t *testing.T) {
 							Note:  "This metric will be removed",
 						},
 					},
+					"reaggregate.histogram": {
+						Signal: Signal{
+							Enabled:     true,
+							Description: "Histogram metric for testing spatial reaggregation",
+							Stability:   component.StabilityLevelDevelopment,
+							Attributes:  []AttributeName{"string_attr", "boolean_attr"},
+						},
+						Unit: new("s"),
+						Histogram: &Histogram{
+							MetricValueType:        MetricValueType{pmetric.NumberDataPointValueTypeDouble},
+							AggregationTemporality: AggregationTemporality{Aggregation: pmetric.AggregationTemporalityCumulative},
+							Boundaries:             []float64{0.5, 5},
+						},
+					},
 					"reaggregate.metric": {
 						Signal: Signal{
 							Enabled:     true,
@@ -495,6 +509,19 @@ func TestLoadMetadata(t *testing.T) {
 							MetricValueType:        MetricValueType{pmetric.NumberDataPointValueTypeDouble},
 							AggregationTemporality: AggregationTemporality{Aggregation: pmetric.AggregationTemporalityDelta},
 							Mono:                   Mono{Monotonic: false},
+						},
+					},
+					"histogram.metric": {
+						Signal: Signal{
+							Enabled:     true,
+							Description: "Histogram metric enabled by default.",
+							Stability:   component.StabilityLevelDevelopment,
+						},
+						Unit: new("s"),
+						Histogram: &Histogram{
+							MetricValueType:        MetricValueType{pmetric.NumberDataPointValueTypeDouble},
+							AggregationTemporality: AggregationTemporality{Aggregation: pmetric.AggregationTemporalityDelta},
+							Boundaries:             []float64{0.1, 1, 10},
 						},
 					},
 					"metric.input_type": {

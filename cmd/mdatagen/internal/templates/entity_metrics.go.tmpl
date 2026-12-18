@@ -31,8 +31,13 @@ type {{ $builderType }} struct {
 
 {{/* TODO: Consolidate with the root-level Record*DataPoint methods in metrics.go.tmpl. */}}
 // Record{{ $name.Render }}DataPoint records a data point for the {{ $name }} metric.
+{{- if $metric.Histogram }}
+// It returns an error if bucketCounts does not have one more element than the metric's bucket boundaries
+// or does not add up to count.
+{{- end }}
 func (eb *{{ $builderType }}) Record{{ $name.Render }}DataPoint(ts pcommon.Timestamp
-	{{- if $metric.Data.HasMetricInputType }}, inputVal {{ $metric.Data.MetricInputType.String }}
+	{{- if $metric.Histogram }}, count uint64, sum float64, bucketCounts []uint64
+	{{- else if $metric.Data.HasMetricInputType }}, inputVal {{ $metric.Data.MetricInputType.String }}
 	{{- else }}, val {{ $metric.Data.MetricValueType.BasicType }}
 	{{- end }}
 	{{- range $metric.Attributes -}}
@@ -43,8 +48,11 @@ func (eb *{{ $builderType }}) Record{{ $name.Render }}DataPoint(ts pcommon.Times
 	{{- if $metric.HasConditionalAttributes $.Attributes -}}
 	, options ...MetricAttributeOption
 	{{- end -}}
+	{{- if $metric.Histogram -}}
+	, opts ...HistogramDataPointOption
+	{{- end -}}
 	)
-	{{- if $metric.Data.HasMetricInputType }} error{{ end }} {
+	{{- if or $metric.Data.HasMetricInputType $metric.Histogram }} error{{ end }} {
 	{{- if $metric.Data.HasMetricInputType }}
 	{{- if eq $metric.Data.MetricValueType.BasicType "float64" }}
 	val, err := strconv.ParseFloat(inputVal, 64)
@@ -55,7 +63,7 @@ func (eb *{{ $builderType }}) Record{{ $name.Render }}DataPoint(ts pcommon.Times
 		return fmt.Errorf("failed to parse {{ $metric.Data.MetricValueType.BasicType }} for {{ $name.Render }}, value was %s: %w", inputVal, err)
 	}
 	{{- end }}
-	eb.mb.metric{{ $name.Render }}.recordDataPoint(eb.mb.startTime, ts, val
+	{{ if $metric.Histogram }}return {{ end }}eb.mb.metric{{ $name.Render }}.recordDataPoint(eb.mb.startTime, ts, {{ if $metric.Histogram }}count, sum, bucketCounts{{ else }}val{{ end }}
 		{{- range $metric.Attributes -}}
 		{{- if not (attributeInfo .).IsConditional -}}
 		, {{ .RenderUnexported }}AttributeValue{{ if (attributeInfo .).Enum }}.String(){{ end }}
@@ -63,6 +71,9 @@ func (eb *{{ $builderType }}) Record{{ $name.Render }}DataPoint(ts pcommon.Times
 		{{- end -}}
 		{{- if $metric.HasConditionalAttributes $.Attributes -}}
 		, options...
+		{{- end -}}
+		{{- if $metric.Histogram -}}
+		, opts...
 		{{- end -}}
 		)
 	{{- if $metric.Data.HasMetricInputType }}

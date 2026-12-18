@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/collector/cmd/mdatagen/internal/helpers"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/strmatch"
 )
 
@@ -170,6 +171,10 @@ func (md *Metadata) Validate() error {
 		errs = errors.Join(errs, err)
 	}
 
+	if err := md.validateHistogramMetrics(); err != nil {
+		errs = errors.Join(errs, err)
+	}
+
 	if err := md.validateFeatureGates(); err != nil {
 		errs = errors.Join(errs, err)
 	}
@@ -313,6 +318,39 @@ func (md *Metadata) validateMigrations() error {
 					errs = errors.Join(errs, fmt.Errorf(`metric "%v": migration.emitted_name_config_key requires the emitted name of "%v" to be unique, but it is shared with "%v"`, mn, m.Migration.To, other))
 				}
 			}
+		}
+	}
+	return errs
+}
+
+// validateHistogramMetrics checks what the generated MetricsBuilder needs to record histogram metrics.
+// Telemetry histograms are recorded through the OpenTelemetry API instead and are not checked here.
+func (md *Metadata) validateHistogramMetrics() error {
+	var errs error
+	for mn, m := range md.Metrics {
+		if m.Histogram == nil {
+			continue
+		}
+		if m.Histogram.Aggregation == pmetric.AggregationTemporalityUnspecified {
+			errs = errors.Join(errs, fmt.Errorf("metric %q: missing required field for histogram: `aggregation_temporality`", mn))
+		}
+		if len(m.Histogram.Boundaries) == 0 {
+			errs = errors.Join(errs, fmt.Errorf("metric %q: missing required field for histogram: `bucket_boundaries`", mn))
+		}
+		for i := 1; i < len(m.Histogram.Boundaries); i++ {
+			if m.Histogram.Boundaries[i] <= m.Histogram.Boundaries[i-1] {
+				errs = errors.Join(errs, fmt.Errorf("metric %q: `bucket_boundaries` must be strictly increasing", mn))
+				break
+			}
+		}
+		if m.Histogram.HasMetricInputType() {
+			errs = errors.Join(errs, fmt.Errorf("metric %q: `input_type` is not supported for histogram metrics", mn))
+		}
+		if m.HasConditionalAttributes(md.Attributes) {
+			errs = errors.Join(errs, fmt.Errorf("metric %q: conditionally required attributes are not supported for histogram metrics", mn))
+		}
+		if _, isTarget := md.migrationSource(mn); m.Migration != nil || isTarget {
+			errs = errors.Join(errs, fmt.Errorf("metric %q: `migration` is not supported for histogram metrics", mn))
 		}
 	}
 	return errs
