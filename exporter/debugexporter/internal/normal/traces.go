@@ -11,17 +11,21 @@ import (
 	"go.opentelemetry.io/collector/pdata/ptrace"
 )
 
-type normalTracesMarshaler struct{}
+type normalTracesMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // Ensure normalTracesMarshaller implements interface ptrace.Marshaler
 var _ ptrace.Marshaler = normalTracesMarshaler{}
 
 // NewNormalTracesMarshaler returns a ptrace.Marshaler for normal verbosity. It writes one line of text per log record
-func NewNormalTracesMarshaler() ptrace.Marshaler {
-	return normalTracesMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewNormalTracesMarshaler(keepRecordAttr func(string) bool) ptrace.Marshaler {
+	return normalTracesMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-func (normalTracesMarshaler) MarshalTraces(md ptrace.Traces) ([]byte, error) {
+func (m normalTracesMarshaler) MarshalTraces(md ptrace.Traces) ([]byte, error) {
 	var buffer bytes.Buffer
 	for i := 0; i < md.ResourceSpans().Len(); i++ {
 		resourceTraces := md.ResourceSpans().At(i)
@@ -44,8 +48,7 @@ func (normalTracesMarshaler) MarshalTraces(md ptrace.Traces) ([]byte, error) {
 				buffer.WriteString(" ")
 				buffer.WriteString(span.SpanID().String())
 
-				if span.Attributes().Len() > 0 {
-					spanAttributes := writeAttributes(span.Attributes())
+				if spanAttributes := writeAttributes(span.Attributes(), m.keepRecordAttr); len(spanAttributes) > 0 {
 					buffer.WriteString(" ")
 					buffer.WriteString(strings.Join(spanAttributes, " "))
 				}

@@ -84,7 +84,7 @@ span-name 0102030405060708090a0b0c0d0e0f10 1112131415161718 key1=value1 key2=val
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := NewNormalTracesMarshaler().MarshalTraces(tt.input)
+			output, err := NewNormalTracesMarshaler(nil).MarshalTraces(tt.input)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, string(output))
 		})

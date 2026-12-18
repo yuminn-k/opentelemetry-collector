@@ -39,6 +39,7 @@ func TestUnmarshalConfig(t *testing.T) {
 				UseInternalLogger:  false,
 				OutputPaths:        []string{"stdout"},
 				QueueConfig:        metadata.NewDefaultSendingQueueConfig(),
+				Output:             OutputConfig{Record: RecordOutputConfig{Attributes: AttributesOutputConfig{Enabled: true}}},
 			},
 		},
 		{
@@ -50,7 +51,26 @@ func TestUnmarshalConfig(t *testing.T) {
 				UseInternalLogger:  false,
 				OutputPaths:        []string{"stderr"},
 				QueueConfig:        metadata.NewDefaultSendingQueueConfig(),
+				Output:             OutputConfig{Record: RecordOutputConfig{Attributes: AttributesOutputConfig{Enabled: true}}},
 			},
+		},
+		{
+			filename: "config_output_record_attributes.yaml",
+			cfg: &Config{
+				Verbosity:          configtelemetry.LevelNormal,
+				SamplingInitial:    2,
+				SamplingThereafter: 1,
+				UseInternalLogger:  true,
+				QueueConfig:        metadata.NewDefaultSendingQueueConfig(),
+				Output: OutputConfig{Record: RecordOutputConfig{Attributes: AttributesOutputConfig{
+					Enabled: true,
+					Include: []string{"http.method", "http.route"},
+				}}},
+			},
+		},
+		{
+			filename:            "config_output_record_attributes_include_exclude.yaml",
+			expectedValidateErr: "output::record::attributes: include and exclude cannot both be set",
 		},
 		{
 			filename:            "config_output_paths_empty.yaml",
@@ -179,6 +199,25 @@ func TestValidate(t *testing.T) {
 				OutputPaths:       []string{"stderr"},
 			},
 			expectedErr: "output_paths is not supported when use_internal_logger is true",
+		},
+		{
+			name: "record attributes include and exclude",
+			cfg: &Config{
+				UseInternalLogger: true,
+				Output: OutputConfig{Record: RecordOutputConfig{Attributes: AttributesOutputConfig{
+					Enabled: true,
+					Include: []string{"a"},
+					Exclude: []string{"b"},
+				}}},
+			},
+			expectedErr: "output::record::attributes: include and exclude cannot both be set",
+		},
+		{
+			name: "record attributes exclude only",
+			cfg: &Config{
+				UseInternalLogger: true,
+				Output:            OutputConfig{Record: RecordOutputConfig{Attributes: AttributesOutputConfig{Exclude: []string{"b"}}}},
+			},
 		},
 		{
 			name: "nil output_paths when use_internal_logger is true (allowed)",

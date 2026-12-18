@@ -37,6 +37,10 @@ The following settings are optional:
 - `use_internal_logger` (default = `true`): uses the collector's internal logger for output. See [below](#using-the-collectors-internal-logger) for description.
 - `output_paths` (default = `["stdout"]`): a list of file paths to write output to. This option can only be used when `use_internal_logger` is `false`. Special strings "stdout" and "stderr" are interpreted as [standard output](https://en.wikipedia.org/wiki/Standard_streams#Standard_output_(stdout)) and [standard error](https://en.wikipedia.org/wiki/Standard_streams#Standard_error_(stderr)) respectively. All other values are treated as file paths. Setting `output_paths` when `use_internal_logger` is `true` results in a configuration error.
 - `sending_queue` (disabled by default): see [Sending Queue](../exporterhelper/README.md#sending-queue) for the full set of available options.
+- `output::record::attributes` configures which attributes of log records, spans and metric data points are written at the `normal` and `detailed` verbosity levels. Resource and scope attributes are not affected. Profiles are not affected.
+  - `enabled` (default = `true`): when `false`, no record attributes are written, and `include` and `exclude` have no effect.
+  - `include` (default = `[]`): attribute keys to write. Other attributes are not written.
+  - `exclude` (default = `[]`): attribute keys not to write. Only one of `include` and `exclude` can be set.
 
 Example configuration:
 
@@ -56,6 +60,19 @@ exporters:
     use_internal_logger: false
     output_paths:
       - stderr
+```
+
+Example configuration that only writes the `http.route` attribute of each record:
+
+```yaml
+exporters:
+  debug:
+    verbosity: normal
+    output:
+      record:
+        attributes:
+          include:
+            - http.route
 ```
 
 ## Verbosity levels

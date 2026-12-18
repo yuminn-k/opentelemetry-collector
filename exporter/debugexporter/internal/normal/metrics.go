@@ -13,17 +13,21 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 )
 
-type normalMetricsMarshaler struct{}
+type normalMetricsMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // Ensure normalMetricsMarshaller implements interface pmetric.Marshaler
 var _ pmetric.Marshaler = normalMetricsMarshaler{}
 
 // NewNormalMetricsMarshaler returns a pmetric.Marshaler for normal verbosity. It writes one line of text per log record
-func NewNormalMetricsMarshaler() pmetric.Marshaler {
-	return normalMetricsMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewNormalMetricsMarshaler(keepRecordAttr func(string) bool) pmetric.Marshaler {
+	return normalMetricsMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-func (normalMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error) {
+func (m normalMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error) {
 	var buffer bytes.Buffer
 	for i := 0; i < md.ResourceMetrics().Len(); i++ {
 		resourceMetrics := md.ResourceMetrics().At(i)
@@ -41,15 +45,15 @@ func (normalMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error)
 				var dataPointLines []string
 				switch metric.Type() {
 				case pmetric.MetricTypeGauge:
-					dataPointLines = writeNumberDataPoints(metric, metric.Gauge().DataPoints())
+					dataPointLines = writeNumberDataPoints(metric, metric.Gauge().DataPoints(), m.keepRecordAttr)
 				case pmetric.MetricTypeSum:
-					dataPointLines = writeNumberDataPoints(metric, metric.Sum().DataPoints())
+					dataPointLines = writeNumberDataPoints(metric, metric.Sum().DataPoints(), m.keepRecordAttr)
 				case pmetric.MetricTypeHistogram:
-					dataPointLines = writeHistogramDataPoints(metric)
+					dataPointLines = writeHistogramDataPoints(metric, m.keepRecordAttr)
 				case pmetric.MetricTypeExponentialHistogram:
-					dataPointLines = writeExponentialHistogramDataPoints(metric)
+					dataPointLines = writeExponentialHistogramDataPoints(metric, m.keepRecordAttr)
 				case pmetric.MetricTypeSummary:
-					dataPointLines = writeSummaryDataPoints(metric)
+					dataPointLines = writeSummaryDataPoints(metric, m.keepRecordAttr)
 				}
 				for _, line := range dataPointLines {
 					buffer.WriteString(line)
@@ -60,10 +64,10 @@ func (normalMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error)
 	return buffer.Bytes(), nil
 }
 
-func writeNumberDataPoints(metric pmetric.Metric, dataPoints pmetric.NumberDataPointSlice) (lines []string) {
+func writeNumberDataPoints(metric pmetric.Metric, dataPoints pmetric.NumberDataPointSlice, keepAttr func(string) bool) (lines []string) {
 	for i := 0; i < dataPoints.Len(); i++ {
 		dataPoint := dataPoints.At(i)
-		dataPointAttributes := writeAttributes(dataPoint.Attributes())
+		dataPointAttributes := writeAttributes(dataPoint.Attributes(), keepAttr)
 
 		var value string
 		switch dataPoint.ValueType() {
@@ -79,10 +83,10 @@ func writeNumberDataPoints(metric pmetric.Metric, dataPoints pmetric.NumberDataP
 	return lines
 }
 
-func writeHistogramDataPoints(metric pmetric.Metric) (lines []string) {
+func writeHistogramDataPoints(metric pmetric.Metric, keepAttr func(string) bool) (lines []string) {
 	for i := 0; i < metric.Histogram().DataPoints().Len(); i++ {
 		dataPoint := metric.Histogram().DataPoints().At(i)
-		dataPointAttributes := writeAttributes(dataPoint.Attributes())
+		dataPointAttributes := writeAttributes(dataPoint.Attributes(), keepAttr)
 
 		var value strings.Builder
 		fmt.Fprintf(&value, "count=%d", dataPoint.Count())
@@ -111,10 +115,10 @@ func writeHistogramDataPoints(metric pmetric.Metric) (lines []string) {
 	return lines
 }
 
-func writeExponentialHistogramDataPoints(metric pmetric.Metric) (lines []string) {
+func writeExponentialHistogramDataPoints(metric pmetric.Metric, keepAttr func(string) bool) (lines []string) {
 	for i := 0; i < metric.ExponentialHistogram().DataPoints().Len(); i++ {
 		dataPoint := metric.ExponentialHistogram().DataPoints().At(i)
-		dataPointAttributes := writeAttributes(dataPoint.Attributes())
+		dataPointAttributes := writeAttributes(dataPoint.Attributes(), keepAttr)
 
 		var value strings.Builder
 		fmt.Fprintf(&value, "count=%d", dataPoint.Count())
@@ -154,10 +158,10 @@ func writeExponentialHistogramDataPoints(metric pmetric.Metric) (lines []string)
 	return lines
 }
 
-func writeSummaryDataPoints(metric pmetric.Metric) (lines []string) {
+func writeSummaryDataPoints(metric pmetric.Metric, keepAttr func(string) bool) (lines []string) {
 	for i := 0; i < metric.Summary().DataPoints().Len(); i++ {
 		dataPoint := metric.Summary().DataPoints().At(i)
-		dataPointAttributes := writeAttributes(dataPoint.Attributes())
+		dataPointAttributes := writeAttributes(dataPoint.Attributes(), keepAttr)
 
 		var value strings.Builder
 		fmt.Fprintf(&value, "count=%d", dataPoint.Count())

@@ -171,7 +171,7 @@ ScopeLog #0
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := NewNormalLogsMarshaler().MarshalLogs(tt.input)
+			output, err := NewNormalLogsMarshaler(nil).MarshalLogs(tt.input)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, string(output))
 		})

@@ -10,15 +10,19 @@ import (
 )
 
 // NewTextTracesMarshaler returns a ptrace.Marshaler to encode to OTLP text bytes.
-func NewTextTracesMarshaler() ptrace.Marshaler {
-	return textTracesMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewTextTracesMarshaler(keepRecordAttr func(string) bool) ptrace.Marshaler {
+	return textTracesMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-type textTracesMarshaler struct{}
+type textTracesMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // MarshalTraces ptrace.Traces to OTLP text.
-func (textTracesMarshaler) MarshalTraces(td ptrace.Traces) ([]byte, error) {
-	buf := dataBuffer{}
+func (m textTracesMarshaler) MarshalTraces(td ptrace.Traces) ([]byte, error) {
+	buf := dataBuffer{keepRecordAttr: m.keepRecordAttr}
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
 		buf.logEntry("ResourceSpans #%d", i)
@@ -55,7 +59,7 @@ func (textTracesMarshaler) MarshalTraces(td ptrace.Traces) ([]byte, error) {
 				buf.logAttr("DroppedEventsCount", strconv.FormatUint(uint64(span.DroppedEventsCount()), 10))
 				buf.logAttr("DroppedLinksCount", strconv.FormatUint(uint64(span.DroppedLinksCount()), 10))
 
-				buf.logAttributes("Attributes", span.Attributes())
+				buf.logRecordAttributes("Attributes", span.Attributes())
 				buf.logEvents("Events", span.Events())
 				buf.logLinks("Links", span.Links())
 			}

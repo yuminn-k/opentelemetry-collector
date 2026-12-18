@@ -217,7 +217,7 @@ summary{http.response.status_code=200,http.request.method=GET} count=1340 sum=99
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := NewNormalMetricsMarshaler().MarshalMetrics(tt.input)
+			output, err := NewNormalMetricsMarshaler(nil).MarshalMetrics(tt.input)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expected, string(output))
 		})

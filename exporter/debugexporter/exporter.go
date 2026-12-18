@@ -26,20 +26,22 @@ type debugExporter struct {
 	profilesMarshaler pprofile.Marshaler
 }
 
-func newDebugExporter(logger *zap.Logger, verbosity configtelemetry.Level) *debugExporter {
+func newDebugExporter(logger *zap.Logger, cfg *Config) *debugExporter {
+	verbosity := cfg.Verbosity
+	keepRecordAttr := cfg.Output.Record.Attributes.keep()
 	var logsMarshaler plog.Marshaler
 	var metricsMarshaler pmetric.Marshaler
 	var tracesMarshaler ptrace.Marshaler
 	var profilesMarshaler pprofile.Marshaler
 	if verbosity == configtelemetry.LevelDetailed {
-		logsMarshaler = otlptext.NewTextLogsMarshaler()
-		metricsMarshaler = otlptext.NewTextMetricsMarshaler()
-		tracesMarshaler = otlptext.NewTextTracesMarshaler()
+		logsMarshaler = otlptext.NewTextLogsMarshaler(keepRecordAttr)
+		metricsMarshaler = otlptext.NewTextMetricsMarshaler(keepRecordAttr)
+		tracesMarshaler = otlptext.NewTextTracesMarshaler(keepRecordAttr)
 		profilesMarshaler = otlptext.NewTextProfilesMarshaler()
 	} else {
-		logsMarshaler = normal.NewNormalLogsMarshaler()
-		metricsMarshaler = normal.NewNormalMetricsMarshaler()
-		tracesMarshaler = normal.NewNormalTracesMarshaler()
+		logsMarshaler = normal.NewNormalLogsMarshaler(keepRecordAttr)
+		metricsMarshaler = normal.NewNormalMetricsMarshaler(keepRecordAttr)
+		tracesMarshaler = normal.NewNormalTracesMarshaler(keepRecordAttr)
 		profilesMarshaler = normal.NewNormalProfilesMarshaler()
 	}
 	return &debugExporter{

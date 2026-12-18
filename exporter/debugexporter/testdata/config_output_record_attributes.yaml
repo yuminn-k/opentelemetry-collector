@@ -1,0 +1,7 @@
+verbosity: normal
+output:
+  record:
+    attributes:
+      include:
+        - http.method
+        - http.route

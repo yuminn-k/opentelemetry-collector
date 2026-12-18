@@ -1,6 +1,47 @@
+$defs:
+  attributes_output_config:
+    description: AttributesOutputConfig defines which attributes are written.
+    type: object
+    properties:
+      enabled:
+        description: Enabled defines whether attributes are written. Include and Exclude
+          have no effect when it is false.
+        type: boolean
+      exclude:
+        description: Exclude is a list of attribute keys not to write. Cannot be used
+          with Include.
+        type: array
+        items:
+          type: string
+      include:
+        description: Include is a list of attribute keys to write. Other attributes
+          are not written. Cannot be used with Exclude.
+        type: array
+        items:
+          type: string
+  output_config:
+    description: OutputConfig defines which parts of the telemetry the exporter writes.
+    type: object
+    properties:
+      record:
+        description: Record defines the output of log records, spans and metric data
+          points.
+        $ref: record_output_config
+  record_output_config:
+    description: RecordOutputConfig defines the output of log records, spans and metric
+      data points.
+    type: object
+    properties:
+      attributes:
+        description: Attributes defines the output of the record attributes.
+        $ref: attributes_output_config
 description: Config defines configuration for debug exporter.
 type: object
 properties:
+  output:
+    description: Output defines which parts of the telemetry are written. Applies
+      to the normal and detailed verbosity levels.
+    $ref: output_config
   output_paths:
     description: OutputPaths is a list of file paths to write logging output to. This
       option can only be used when use_internal_logger is false. Special strings "stdout"

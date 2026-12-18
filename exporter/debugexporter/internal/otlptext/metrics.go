@@ -6,15 +6,19 @@ package otlptext // import "go.opentelemetry.io/collector/exporter/debugexporter
 import "go.opentelemetry.io/collector/pdata/pmetric"
 
 // NewTextMetricsMarshaler returns a pmetric.Marshaler to encode to OTLP text bytes.
-func NewTextMetricsMarshaler() pmetric.Marshaler {
-	return textMetricsMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewTextMetricsMarshaler(keepRecordAttr func(string) bool) pmetric.Marshaler {
+	return textMetricsMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-type textMetricsMarshaler struct{}
+type textMetricsMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // MarshalMetrics pmetric.Metrics to OTLP text.
-func (textMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error) {
-	buf := dataBuffer{}
+func (m textMetricsMarshaler) MarshalMetrics(md pmetric.Metrics) ([]byte, error) {
+	buf := dataBuffer{keepRecordAttr: m.keepRecordAttr}
 	rms := md.ResourceMetrics()
 	for i := 0; i < rms.Len(); i++ {
 		buf.logEntry("ResourceMetrics #%d", i)

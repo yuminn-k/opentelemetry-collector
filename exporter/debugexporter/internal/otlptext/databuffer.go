@@ -18,6 +18,8 @@ import (
 
 type dataBuffer struct {
 	buf bytes.Buffer
+	// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+	keepRecordAttr func(string) bool
 }
 
 func (b *dataBuffer) logEntry(format string, a ...any) {
@@ -30,11 +32,17 @@ func (b *dataBuffer) logAttr(attr string, value any) {
 }
 
 func (b *dataBuffer) logAttributes(header string, m pcommon.Map) {
-	if m.Len() == 0 {
-		return
-	}
+	b.logFilteredAttributes(header, m, nil)
+}
 
-	b.logEntry("%s:", header)
+// logRecordAttributes logs the attributes of a log record, span or metric data point.
+func (b *dataBuffer) logRecordAttributes(header string, m pcommon.Map) {
+	b.logFilteredAttributes(header, m, b.keepRecordAttr)
+}
+
+// logFilteredAttributes logs the attributes for which keep returns true, or all of them when keep is nil.
+// The header is not logged when no attribute is logged.
+func (b *dataBuffer) logFilteredAttributes(header string, m pcommon.Map, keep func(string) bool) {
 	attrPrefix := "     ->"
 
 	// Add offset to attributes if needed.
@@ -43,7 +51,15 @@ func (b *dataBuffer) logAttributes(header string, m pcommon.Map) {
 		attrPrefix = headerParts[0] + attrPrefix
 	}
 
+	headerLogged := false
 	for k, v := range m.All() {
+		if keep != nil && !keep(k) {
+			continue
+		}
+		if !headerLogged {
+			b.logEntry("%s:", header)
+			headerLogged = true
+		}
 		b.logEntry("%s %s: %s", attrPrefix, k, valueToString(v))
 	}
 }
@@ -277,7 +293,7 @@ func (b *dataBuffer) logDoubleSummaryDataPoints(ps pmetric.SummaryDataPointSlice
 }
 
 func (b *dataBuffer) logDataPointAttributes(attributes pcommon.Map) {
-	b.logAttributes("Data point attributes", attributes)
+	b.logRecordAttributes("Data point attributes", attributes)
 }
 
 func (b *dataBuffer) logEvents(description string, se ptrace.SpanEventSlice) {

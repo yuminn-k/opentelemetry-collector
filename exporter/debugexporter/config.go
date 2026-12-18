@@ -6,6 +6,7 @@ package debugexporter // import "go.opentelemetry.io/collector/exporter/debugexp
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -44,6 +45,42 @@ type Config struct {
 
 	QueueConfig configoptional.Optional[exporterhelper.QueueBatchConfig] `mapstructure:"sending_queue"`
 
+	// Output defines which parts of the telemetry are written. Applies to the normal and detailed verbosity levels.
+	Output OutputConfig `mapstructure:"output"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+// OutputConfig defines which parts of the telemetry the exporter writes.
+type OutputConfig struct {
+	// Record defines the output of log records, spans and metric data points.
+	Record RecordOutputConfig `mapstructure:"record"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+// RecordOutputConfig defines the output of log records, spans and metric data points.
+type RecordOutputConfig struct {
+	// Attributes defines the output of the record attributes.
+	Attributes AttributesOutputConfig `mapstructure:"attributes"`
+
+	// prevent unkeyed literal initialization
+	_ struct{}
+}
+
+// AttributesOutputConfig defines which attributes are written.
+type AttributesOutputConfig struct {
+	// Enabled defines whether attributes are written. Include and Exclude have no effect when it is false.
+	Enabled bool `mapstructure:"enabled"`
+
+	// Include is a list of attribute keys to write. Other attributes are not written. Cannot be used with Exclude.
+	Include []string `mapstructure:"include"`
+
+	// Exclude is a list of attribute keys not to write. Cannot be used with Include.
+	Exclude []string `mapstructure:"exclude"`
+
 	// prevent unkeyed literal initialization
 	_ struct{}
 }
@@ -68,5 +105,24 @@ func (cfg *Config) Validate() error {
 		return errors.New("output_paths must not be empty when use_internal_logger is false")
 	}
 
+	if attrs := cfg.Output.Record.Attributes; len(attrs.Include) > 0 && len(attrs.Exclude) > 0 {
+		return errors.New("output::record::attributes: include and exclude cannot both be set")
+	}
+
 	return nil
+}
+
+// keep returns a function that reports whether the attribute with the given key is written,
+// or nil when every attribute is written.
+func (cfg AttributesOutputConfig) keep() func(string) bool {
+	switch {
+	case !cfg.Enabled:
+		return func(string) bool { return false }
+	case len(cfg.Include) > 0:
+		return func(k string) bool { return slices.Contains(cfg.Include, k) }
+	case len(cfg.Exclude) > 0:
+		return func(k string) bool { return !slices.Contains(cfg.Exclude, k) }
+	default:
+		return nil
+	}
 }

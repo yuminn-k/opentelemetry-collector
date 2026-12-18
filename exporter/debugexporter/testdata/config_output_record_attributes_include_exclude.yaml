@@ -1,0 +1,7 @@
+output:
+  record:
+    attributes:
+      include:
+        - http.method
+      exclude:
+        - http.route

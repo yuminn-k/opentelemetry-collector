@@ -11,8 +11,12 @@ import (
 )
 
 // writeAttributes returns a slice of strings in the form "attrKey=attrValue"
-func writeAttributes(attributes pcommon.Map) (attributeStrings []string) {
+// for the attributes for which keep returns true, or for all of them when keep is nil.
+func writeAttributes(attributes pcommon.Map, keep func(string) bool) (attributeStrings []string) {
 	for k, v := range attributes.All() {
+		if keep != nil && !keep(k) {
+			continue
+		}
 		attribute := fmt.Sprintf("%s=%s", k, v.AsString())
 		attributeStrings = append(attributeStrings, attribute)
 	}
@@ -21,7 +25,7 @@ func writeAttributes(attributes pcommon.Map) (attributeStrings []string) {
 
 // writeAttributesString returns a string in the form " attrKey=attrValue attr2=value2"
 func writeAttributesString(attributesMap pcommon.Map) (attributesString string) {
-	attributes := writeAttributes(attributesMap)
+	attributes := writeAttributes(attributesMap, nil)
 	if len(attributes) > 0 {
 		attributesString = " " + strings.Join(attributes, " ")
 	}

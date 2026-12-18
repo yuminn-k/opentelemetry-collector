@@ -8,15 +8,19 @@ import (
 )
 
 // NewTextLogsMarshaler returns a plog.Marshaler to encode to OTLP text bytes.
-func NewTextLogsMarshaler() plog.Marshaler {
-	return textLogsMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewTextLogsMarshaler(keepRecordAttr func(string) bool) plog.Marshaler {
+	return textLogsMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-type textLogsMarshaler struct{}
+type textLogsMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // MarshalLogs plog.Logs to OTLP text.
-func (textLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
-	buf := dataBuffer{}
+func (m textLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
+	buf := dataBuffer{keepRecordAttr: m.keepRecordAttr}
 	rls := ld.ResourceLogs()
 	for i := 0; i < rls.Len(); i++ {
 		buf.logEntry("ResourceLog #%d", i)
@@ -43,7 +47,7 @@ func (textLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
 					buf.logEntry("EventName: %s", lr.EventName())
 				}
 				buf.logEntry("Body: %s", valueToString(lr.Body()))
-				buf.logAttributes("Attributes", lr.Attributes())
+				buf.logRecordAttributes("Attributes", lr.Attributes())
 				buf.logEntry("Trace ID: %s", lr.TraceID())
 				buf.logEntry("Span ID: %s", lr.SpanID())
 				buf.logEntry("Flags: %d", lr.Flags())

@@ -6,17 +6,21 @@ package debugexporter // import "go.opentelemetry.io/collector/exporter/debugexp
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest"
+	"go.uber.org/zap/zaptest/observer"
 
 	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configtelemetry"
 	"go.opentelemetry.io/collector/exporter/debugexporter/internal/metadata"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
 	"go.opentelemetry.io/collector/exporter/exportertest"
+	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pprofile"
@@ -88,7 +92,7 @@ func TestProfilesNoErrors(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
-	le := newDebugExporter(zaptest.NewLogger(t), configtelemetry.LevelDetailed)
+	le := newDebugExporter(zaptest.NewLogger(t), &Config{Verbosity: configtelemetry.LevelDetailed})
 	require.NotNil(t, le)
 
 	errWant := errors.New("my error")
@@ -100,6 +104,61 @@ func TestErrors(t *testing.T) {
 	assert.Equal(t, errWant, le.pushMetrics(context.Background(), pmetric.NewMetrics()))
 	assert.Equal(t, errWant, le.pushLogs(context.Background(), plog.NewLogs()))
 	assert.Equal(t, errWant, le.pushProfiles(context.Background(), pprofile.NewProfiles()))
+}
+
+func TestRecordAttributesOutput(t *testing.T) {
+	putAttributes := func(resource, record pcommon.Map) {
+		resource.PutStr("drop", "resource-value")
+		record.PutStr("keep", "keep-value")
+		record.PutStr("drop", "drop-value")
+	}
+	logs := plog.NewLogs()
+	rl := logs.ResourceLogs().AppendEmpty()
+	putAttributes(rl.Resource().Attributes(), rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Attributes())
+	traces := ptrace.NewTraces()
+	rs := traces.ResourceSpans().AppendEmpty()
+	putAttributes(rs.Resource().Attributes(), rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty().Attributes())
+	metrics := pmetric.NewMetrics()
+	rm := metrics.ResourceMetrics().AppendEmpty()
+	gauge := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	gauge.SetName("gauge")
+	putAttributes(rm.Resource().Attributes(), gauge.SetEmptyGauge().DataPoints().AppendEmpty().Attributes())
+
+	tests := []struct {
+		name       string
+		attributes AttributesOutputConfig
+		wantKeep   bool
+		wantDrop   bool
+	}{
+		{name: "default", attributes: AttributesOutputConfig{Enabled: true}, wantKeep: true, wantDrop: true},
+		{name: "include", attributes: AttributesOutputConfig{Enabled: true, Include: []string{"keep"}}, wantKeep: true},
+		{name: "exclude", attributes: AttributesOutputConfig{Enabled: true, Exclude: []string{"drop"}}, wantKeep: true},
+		{name: "disabled", attributes: AttributesOutputConfig{Enabled: false, Include: []string{"keep"}}},
+	}
+	for _, verbosity := range []configtelemetry.Level{configtelemetry.LevelNormal, configtelemetry.LevelDetailed} {
+		for _, tt := range tests {
+			t.Run(verbosity.String()+"/"+tt.name, func(t *testing.T) {
+				core, observed := observer.New(zap.InfoLevel)
+				cfg := &Config{Verbosity: verbosity}
+				cfg.Output.Record.Attributes = tt.attributes
+				exp := newDebugExporter(zap.New(core), cfg)
+
+				for signal, push := range map[string]func() error{
+					"logs":    func() error { return exp.pushLogs(context.Background(), logs) },
+					"traces":  func() error { return exp.pushTraces(context.Background(), traces) },
+					"metrics": func() error { return exp.pushMetrics(context.Background(), metrics) },
+				} {
+					require.NoError(t, push())
+					entries := observed.TakeAll()
+					require.Len(t, entries, 2, signal)
+					output := entries[1].Message
+					assert.Contains(t, output, "resource-value", signal)
+					assert.Equal(t, tt.wantKeep, strings.Contains(output, "keep-value"), signal)
+					assert.Equal(t, tt.wantDrop, strings.Contains(output, "drop-value"), signal)
+				}
+			})
+		}
+	}
 }
 
 type testCase struct {

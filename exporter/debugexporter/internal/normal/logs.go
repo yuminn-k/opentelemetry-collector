@@ -11,17 +11,21 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 )
 
-type normalLogsMarshaler struct{}
+type normalLogsMarshaler struct {
+	keepRecordAttr func(string) bool
+}
 
 // Ensure normalLogsMarshaller implements interface plog.Marshaler
 var _ plog.Marshaler = normalLogsMarshaler{}
 
 // NewNormalLogsMarshaler returns a plog.Marshaler for normal verbosity. It writes one line of text per log record
-func NewNormalLogsMarshaler() plog.Marshaler {
-	return normalLogsMarshaler{}
+//
+// keepRecordAttr reports whether a record attribute is written. Nil writes all of them.
+func NewNormalLogsMarshaler(keepRecordAttr func(string) bool) plog.Marshaler {
+	return normalLogsMarshaler{keepRecordAttr: keepRecordAttr}
 }
 
-func (normalLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
+func (m normalLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
 	var buffer bytes.Buffer
 	for i := 0; i < ld.ResourceLogs().Len(); i++ {
 		resourceLog := ld.ResourceLogs().At(i)
@@ -35,7 +39,7 @@ func (normalLogsMarshaler) MarshalLogs(ld plog.Logs) ([]byte, error) {
 
 			for k := 0; k < scopeLog.LogRecords().Len(); k++ {
 				logRecord := scopeLog.LogRecords().At(k)
-				logAttributes := writeAttributes(logRecord.Attributes())
+				logAttributes := writeAttributes(logRecord.Attributes(), m.keepRecordAttr)
 
 				logString := fmt.Sprintf("%s %s", logRecord.Body().AsString(), strings.Join(logAttributes, " "))
 				buffer.WriteString(logString)
